@@ -106,8 +106,13 @@ namespace HfSunSdr.App
             var inputs = Inputs();
             foreach (var (i, n) in inputs) if (string.Equals(n, key, StringComparison.OrdinalIgnoreCase)) return i;
             foreach (var (i, n) in inputs) if (n.Contains(key, StringComparison.OrdinalIgnoreCase)) return i;
+            // Windows può chiamare la scheda «USB AUDIO  CODEC» (due spazi): si confronta senza gli spazi in più
+            string k = Squeeze(key);
+            foreach (var (i, n) in inputs) if (Squeeze(n).Contains(k, StringComparison.OrdinalIgnoreCase)) return i;
             return -1;
         }
+
+        private static string Squeeze(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
         /// <summary>
         /// Apre una scheda stereo come IQ alla frequenza chiesta (48, 96 o 192 kHz); se la scheda non la accetta

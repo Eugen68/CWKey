@@ -490,6 +490,8 @@ namespace HfSunSdr.Yaesu
                     if (FreqA > 0) tq.Tune(FollowCenter(0, FreqA, tq.SampleRate));
                     q.Start();
                     _iq = q;
+                    // la risposta a FA; può arrivare mentre il ricevitore si avvia (_iq ancora null): si riaccorda ora
+                    FollowRadio();
                     Write(Lang.T($"IQ da {q.Name}, accordato da {Brand.Name} sulla frequenza della radio", $"IQ from {q.Name}, tuned by {Brand.Name} to follow the radio"));
                     return;
                 }
