@@ -47,6 +47,8 @@ namespace HfSunSdr.Settings
         public bool YaesuKeyRts { get; set; }
         /// <summary>Yaesu: PTT con la manipolazione DTR/RTS: 0 CAT (TX1), 1 DTR, 2 RTS, 3 nessuno (break-in).</summary>
         public int YaesuPtt { get; set; }
+        /// <summary>Yaesu: memoria del keyer della radio (1–5) usata col keyer via CAT; il suo messaggio viene rimesso dopo.</summary>
+        public int YaesuKeyerMemory { get; set; } = 1;
         /// <summary>Yaesu: scheda audio della radio (vuoto = la prima «USB Audio CODEC»).</summary>
         public string YaesuAudio { get; set; } = "";
         /// <summary>Yaesu: scheda stereo con l'IQ dell'SDR sul tap RF (vuoto = niente skimmer).</summary>

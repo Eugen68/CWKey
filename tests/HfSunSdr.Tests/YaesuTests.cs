@@ -21,6 +21,7 @@ namespace HfSunSdr.Tests
             public int Ks = 25, Kp = 30;
             public bool Tx, Split, Xt;
             public volatile bool Mute;
+            public readonly string[] Memories = { "", "", "", "", "" };
             public readonly List<string> Commands = new();
             public event Action<string>? Received;
 
@@ -42,6 +43,14 @@ namespace HfSunSdr.Tests
                         case "XT": if (a.Length > 0) Xt = a != "0"; else sb.Append(Xt ? "XT1;" : "XT0;"); break;
                         case "KS": if (a.Length > 0) Ks = int.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"KS{Ks:D3};"); break;
                         case "KP": if (a.Length > 0) Kp = int.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"KP{Kp:D2};"); break;
+                        case "KM":
+                            {
+                                int m = a[0] - '1';
+                                // come il FTDX10: la risposta è il testo allungato con spazi a 50 caratteri
+                                if (a.Length == 1) sb.Append($"KM{a}{Memories[m].PadRight(50)};");
+                                else Memories[m] = a.Substring(1).TrimEnd('}').TrimEnd();
+                                break;
+                            }
                     }
                 }
                 if (sb.Length > 0 && !Mute)
@@ -231,6 +240,41 @@ namespace HfSunSdr.Tests
         }
 
         [Fact]
+        public void Memoria_del_keyer_rimessa_dopo_la_trasmissione()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            radio.Memories[2] = "UR 5NN 5NN TU";
+            using var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20, KeyerMemory = 3 };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SendCwAsync("TEST").Wait();
+            Assert.True(empty.Wait(5000));
+            Assert.True(radio.Has("KM3"));          // letta prima
+            Assert.True(radio.Has("KM3TEST}"));     // usata
+            Assert.True(radio.Has("KY3"));
+            Assert.False(radio.Has("KM1TEST}"));    // la memoria 1 non si tocca
+            Wait(() => radio.Memories[2] == "UR 5NN 5NN TU");
+            Assert.True(radio.Has("KM3" + "UR 5NN 5NN TU".PadRight(50)));   // rimessa byte per byte, con gli spazi
+            Assert.Equal("", radio.Memories[0]);
+        }
+
+        [Fact]
+        public void Memoria_del_keyer_rimessa_alla_chiusura()
+        {
+            var radio = new FakeFtdx10 { Ks = 5 };   // lento: si chiude mentre trasmette
+            radio.Memories[0] = "CQ CQ DE YO9VA K";
+            var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20 };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            c.SendCwAsync("PARIS PARIS").Wait();
+            Wait(() => radio.Memories[0] == "PARIS PARIS");
+            c.Dispose();
+            Assert.Equal("CQ CQ DE YO9VA K", radio.Memories[0]);
+        }
+
+        [Fact]
         public void CW_lungo_a_pezzi_di_50()
         {
             var radio = new FakeFtdx10 { Ks = 60 };
@@ -240,7 +284,7 @@ namespace HfSunSdr.Tests
             c.SendCwAsync("CQ CQ CQ DE IZ0JNY IZ0JNY IZ0JNY CQ CQ CQ DE IZ0JNY IZ0JNY K").Wait();
             Assert.True(empty.Wait(20000));
             List<string> km;
-            lock (radio.Commands) km = radio.Commands.Where(x => x.StartsWith("KM1")).ToList();
+            lock (radio.Commands) km = radio.Commands.Where(x => x.StartsWith("KM1") && x.Contains("IZ0JNY")).ToList();
             Assert.Equal(2, km.Count);
             Assert.All(km, k => Assert.True(k.Length - 4 <= 50));
         }

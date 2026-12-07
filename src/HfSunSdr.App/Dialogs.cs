@@ -300,6 +300,9 @@ namespace HfSunSdr.App
                 "Oppure una porta COM, di solito la «Standard COM Port»: il programma manipola KEY e PTT su DTR o RTS come scegli qui sotto",
                 "Radio keyer: the text goes into the FTDX10 keyer memory via CAT (in 50-character pieces; turn on the radio break-in). " +
                 "Or a COM port, usually the \"Standard COM Port\": the program drives KEY and PTT on DTR or RTS as chosen below"));
+            var yMem = Add(Lang.T("Memoria del keyer", "Keyer memory"), new ComboBox { ItemsSource = new[] { "1", "2", "3", "4", "5" }, SelectedIndex = Math.Clamp(s.YaesuKeyerMemory, 1, 5) - 1 });
+            ToolTip.SetTip(yMem, Lang.T("Con il keyer della radio: la memoria (MEM 1–5) dove va il testo. Il messaggio che c'era viene letto prima e rimesso quando la radio torna in ricezione; meglio comunque sceglierne una che non usi",
+                "With the radio keyer: the memory (MEM 1–5) the text goes into. Its message is read first and put back when the radio returns to receive; better still pick one you do not use"));
             var yLine = Add(Lang.T("KEY (manipolazione)", "KEY (keying)"), new ComboBox { ItemsSource = new[] { "DTR", "RTS" }, SelectedIndex = s.YaesuKeyRts ? 1 : 0 });
             ToolTip.SetTip(yLine, Lang.T("La linea che manipola il CW; sulla radio lo stesso nel menu di KEYING della porta USB", "The line that keys the CW; on the radio the same in the USB port KEYING menu"));
             var yPtt = Add("PTT", new ComboBox { ItemsSource = new[] { Lang.T("CAT (TX1)", "CAT (TX1)"), "DTR", "RTS", Lang.T("Nessuno (break-in della radio)", "None (radio break-in)") }, SelectedIndex = Math.Clamp(s.YaesuPtt, 0, 3) });
@@ -505,6 +508,7 @@ namespace HfSunSdr.App
                 s.YaesuKeyPort = yKey.SelectedItem is HfSunSdr.Yaesu.ComPortInfo kp ? kp.Port : "";
                 s.YaesuKeyRts = yLine.SelectedIndex == 1;
                 s.YaesuPtt = Math.Max(0, yPtt.SelectedIndex);
+                s.YaesuKeyerMemory = Math.Max(0, yMem.SelectedIndex) + 1;
                 s.YaesuAudio = yAudio.SelectedIndex > 0 ? yAudio.SelectedItem as string ?? "" : "";
                 s.YaesuIqDevice = yIq.SelectedIndex switch { 0 => "", 1 => HfSunSdr.Settings.AppSettings.SdrPlayDevice, _ => yIq.SelectedItem as string ?? "" };
                 s.RspLna = (int)(rspLna.Value ?? 3);

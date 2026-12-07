@@ -207,6 +207,7 @@ namespace HfSunSdr.App
                 : new TciClient(Settings.TciHost, Settings.TciPort, Settings.Receiver) { AudioWanted = true, IqWanted = SkimmerOn ? Settings.IqRate : 0 };
             if (t is HfSunSdr.Yaesu.YaesuClient yc)
             {
+                yc.KeyerMemory = Settings.YaesuKeyerMemory;
                 string iqName = Settings.YaesuIqDevice;
                 if (Settings.IqFromSdrPlay)
                 {

@@ -20,7 +20,7 @@ namespace HfSunSdr.Yaesu
     /// <list type="bullet">
     /// <item>CAT sulla «Enhanced COM Port»: frequenza, modo, split, TX, velocità del keyer e pitch, letti ogni 200 ms;</item>
     /// <item>audio per il decodificatore dal «USB Audio CODEC» della radio (<see cref="IAudioSource"/>);</item>
-    /// <item>CW con il keyer della radio (memoria KM1 e KY1) oppure con DTR/RTS della «Standard COM Port»,
+    /// <item>CW con il keyer della radio (una memoria KM1…KM5 e KY, il cui messaggio viene poi rimesso) oppure con DTR/RTS della «Standard COM Port»,
     /// con il tempo dei segni fatto qui.</item>
     /// </list>
     /// Il FTDX10 non manda IQ al PC: per lo skimmer su tutta la banda serve un SDR sul tap RF, con l'IQ stereo su una
@@ -73,6 +73,13 @@ namespace HfSunSdr.Yaesu
 
         /// <summary>PTT usato con la manipolazione DTR/RTS (con il keyer della radio non serve).</summary>
         public PttMode Ptt { get; init; } = PttMode.Cat;
+
+        private int _keyerMemory = 1;
+        /// <summary>
+        /// Memoria del keyer della radio (1–5) usata per trasmettere col keyer via CAT. Il suo messaggio viene letto
+        /// prima di scriverci e rimesso com'era alla fine della trasmissione.
+        /// </summary>
+        public int KeyerMemory { get => _keyerMemory; set => _keyerMemory = Math.Clamp(value, 1, 5); }
 
         internal YaesuClient(Func<ICatLink> openCat, Func<IKeyLine>? openKey, Func<IAudioSource?>? openAudio, string endpoint)
         {
@@ -190,6 +197,7 @@ namespace HfSunSdr.Yaesu
                     link.Received += OnData;
                     _link = link;
                     Connected = true;
+                    _memUnreadable = false;
                     Interlocked.Exchange(ref _lastReplyTicks, Environment.TickCount64);
                     // niente informazioni automatiche: si legge tutto a domanda, così l'ordine è certo
                     Send("AI0;ID;FA;FB;MD0;TX;ST;KS;KP;XT;");
@@ -373,6 +381,15 @@ namespace HfSunSdr.Yaesu
                         if (hz == CwPitchHz) return false;
                         CwPitchHz = hz; return true;
                     }
+                case "KM":
+                    // messaggio della memoria del keyer, letto prima di scriverci sopra
+                    if (p[0] - '0' == KeyerMemory && _memRead is { } ev && !ev.IsSet)
+                    {
+                        // così com'è (spazi fino a 50 caratteri o «}» finale): rimesso uguale, byte per byte
+                        _memSaved = p.Substring(1);
+                        ev.Set();
+                    }
+                    return false;
             }
             return false;
         }
@@ -595,6 +612,7 @@ namespace HfSunSdr.Yaesu
                             if (_txQueue.Count == 0) { _pttByUs = false; PttOff(); }
                         }
                         if (_txQueue.Count == 0) { try { CwQueueEmpty?.Invoke(); } catch { } }
+                        if (_txQueue.Count == 0 && _memDirty != 0) RestoreMemoryWhenIdle(ct);
                     }
                 }
             }
@@ -644,12 +662,14 @@ namespace HfSunSdr.Yaesu
         }
 
         /// <summary>
-        /// Keyer della radio: il testo va nella memoria 1 (KM1…}) e parte con KY1. La radio non dice quale carattere
+        /// Keyer della radio: il testo va nella memoria scelta (KM1…}) e parte con KY1. La radio non dice quale carattere
         /// sta trasmettendo: l'eco segue il tempo calcolato alla velocità del keyer.
         /// </summary>
         private void PlayOnRadio(string text, int gen)
         {
-            Send($"KM1{text.TrimEnd()}}};KY1;");
+            SaveMemory();
+            int m = KeyerMemory;
+            Send($"KM{m}{text.TrimEnd()}}};KY{m};");
             double unit = CwTimeline.UnitMs(CwMacrosSpeed > 0 ? CwMacrosSpeed : 25);
             var sw = Stopwatch.StartNew();
             double at = 0;
@@ -662,6 +682,51 @@ namespace HfSunSdr.Yaesu
                 if (step.Echo != " ") { try { CwMonitor?.Invoke(step.Echo); } catch { } }
             }
             WaitUntil(sw, at);
+        }
+
+        // ================================================================ memoria del keyer della radio
+
+        private volatile ManualResetEventSlim? _memRead;
+        private string _memSaved = "";
+        private int _memDirty;            // 1 = nella memoria c'è il nostro testo e _memSaved va rimesso
+        private volatile bool _memUnreadable;
+
+        /// <summary>Prima di scrivere nella memoria del keyer ne legge il messaggio (una volta per trasmissione).</summary>
+        private void SaveMemory()
+        {
+            if (_memDirty != 0 || _memUnreadable) return;
+            int m = KeyerMemory;
+            using var ev = new ManualResetEventSlim();
+            _memRead = ev;
+            Send($"KM{m};");
+            bool ok = ev.Wait(800);
+            _memRead = null;
+            if (ok)
+            {
+                Volatile.Write(ref _memDirty, 1);
+                return;
+            }
+            _memUnreadable = true;   // fino al prossimo collegamento non si riprova
+            Write(Lang.T($"CAT: la memoria {m} del keyer non si legge: il suo messaggio non sarà rimesso dopo la trasmissione",
+                         $"CAT: keyer memory {m} cannot be read: its message will not be put back after transmitting"));
+        }
+
+        /// <summary>A trasmissione finita (la radio è tornata in ricezione) rimette nella memoria il messaggio di prima.</summary>
+        private void RestoreMemoryWhenIdle(CancellationToken ct)
+        {
+            var sw = Stopwatch.StartNew();
+            Thread.Sleep(2 * PollMs);   // lascia arrivare un TX aggiornato
+            while (Trx && Connected && sw.ElapsedMilliseconds < 15000 && _txQueue.Count == 0 && !ct.IsCancellationRequested)
+                Thread.Sleep(50);
+            if (_txQueue.Count == 0 && !ct.IsCancellationRequested) RestoreMemory();
+        }
+
+        private void RestoreMemory()
+        {
+            if (_link == null || Interlocked.Exchange(ref _memDirty, 0) == 0) return;
+            string t = _memSaved;
+            if (t.Length < 50 && !t.EndsWith('}')) t = t.PadRight(50);
+            Send($"KM{KeyerMemory}{t};");
         }
 
         private static void WaitUntil(Stopwatch sw, double ms)
@@ -684,6 +749,7 @@ namespace HfSunSdr.Yaesu
         {
             if (_cts.IsCancellationRequested) return;
             StopKeying();
+            RestoreMemory();
             _cts.Cancel();
             Cleanup();
             try { _loop?.Wait(1000); } catch { }
