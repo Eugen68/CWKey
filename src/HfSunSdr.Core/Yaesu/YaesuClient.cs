@@ -57,18 +57,22 @@ namespace HfSunSdr.Yaesu
         /// <param name="baud">Velocità: la stessa del menu «CAT RATE» della radio.</param>
         /// <param name="keyPort">Porta per manipolare con DTR/RTS (Standard COM Port); vuota = keyer della radio via CAT.</param>
         /// <param name="keyRts">Manipolazione su RTS invece che su DTR.</param>
+        /// <param name="ptt">PTT con la manipolazione DTR/RTS: CAT, l'altra linea della porta o nessuno (break-in).</param>
         /// <param name="openAudio">Apre la scheda audio della radio (null = niente audio).</param>
-        public YaesuClient(string catPort, int baud, string keyPort, bool keyRts, Func<IAudioSource?>? openAudio)
+        public YaesuClient(string catPort, int baud, string keyPort, bool keyRts, Func<IAudioSource?>? openAudio, PttMode ptt = PttMode.Cat)
             : this(() => new SerialCatLink(catPort, baud),
-                   string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts),
+                   string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts, ptt),
                    openAudio, $"{catPort} {baud.ToString(CultureInfo.InvariantCulture)}")
-        { }
+        { Ptt = ptt; }
 
         /// <summary>CAT attraverso OmniRig (Rig1 o Rig2), che divide la porta della radio con altri programmi.</summary>
-        public static YaesuClient ViaOmniRig(int rigNumber, string keyPort, bool keyRts, Func<IAudioSource?>? openAudio) =>
+        public static YaesuClient ViaOmniRig(int rigNumber, string keyPort, bool keyRts, Func<IAudioSource?>? openAudio, PttMode ptt = PttMode.Cat) =>
             new(() => OmniRigLink.Open(rigNumber),
-                string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts),
-                openAudio, $"OmniRig Rig{rigNumber}");
+                string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts, ptt),
+                openAudio, $"OmniRig Rig{rigNumber}") { Ptt = ptt };
+
+        /// <summary>PTT usato con la manipolazione DTR/RTS (con il keyer della radio non serve).</summary>
+        public PttMode Ptt { get; init; } = PttMode.Cat;
 
         internal YaesuClient(Func<ICatLink> openCat, Func<IKeyLine>? openKey, Func<IAudioSource?>? openAudio, string endpoint)
         {
@@ -514,7 +518,7 @@ namespace HfSunSdr.Yaesu
             Interlocked.Increment(ref _txGen);
             while (_txQueue.TryTake(out _)) { }
             try { _key?.SetKey(false); } catch { }
-            if (_pttByUs) { _pttByUs = false; Send("TX0;"); }
+            if (_pttByUs) { _pttByUs = false; PttOff(); }
             else if (_key == null && Trx) Send("TX0;");   // ferma anche il messaggio del keyer della radio
         }
 
@@ -550,7 +554,7 @@ namespace HfSunSdr.Yaesu
                         {
                             // coda finita: un attimo di coda prima di tornare in ricezione
                             Thread.Sleep(50);
-                            if (_txQueue.Count == 0) { _pttByUs = false; Send("TX0;"); }
+                            if (_txQueue.Count == 0) { _pttByUs = false; PttOff(); }
                         }
                         if (_txQueue.Count == 0) { try { CwQueueEmpty?.Invoke(); } catch { } }
                     }
@@ -560,14 +564,26 @@ namespace HfSunSdr.Yaesu
             catch (ObjectDisposedException) { }
         }
 
-        /// <summary>Manipola DTR/RTS con il tempo dei segni fatto qui (PTT via CAT e ritardo prima del primo segno).</summary>
+        private void PttOn()
+        {
+            if (_key is { HasPtt: true } k) { try { k.SetPtt(true); } catch (Exception ex) { Write($"PTT: {ex.Message}"); } }
+            else Send("TX1;");
+        }
+
+        private void PttOff()
+        {
+            if (_key is { HasPtt: true } k) { try { k.SetPtt(false); } catch { } }
+            else Send("TX0;");
+        }
+
+        /// <summary>Manipola DTR/RTS con il tempo dei segni fatto qui (PTT via CAT o sull'altra linea, e ritardo prima del primo segno).</summary>
         private void KeyText(string text, int gen)
         {
             var key = _key;
             if (key == null) return;
-            if (!_pttByUs)
+            if (!_pttByUs && Ptt != PttMode.None)
             {
-                Send("TX1;");
+                PttOn();
                 _pttByUs = true;
                 if (CwMacrosDelay > 0) Thread.Sleep(CwMacrosDelay);
             }

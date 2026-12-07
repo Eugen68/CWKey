@@ -18,10 +18,26 @@ namespace HfSunSdr.Yaesu
         string NoReplyHint => Lang.T("controlla porta e «CAT RATE»", "check the port and \"CAT RATE\"");
     }
 
-    /// <summary>Linea che manipola il CW (DTR o RTS di una porta seriale).</summary>
+    /// <summary>Come passa in trasmissione la radio quando il CW è manipolato con DTR/RTS.</summary>
+    public enum PttMode
+    {
+        /// <summary>Comando CAT TX1/TX0.</summary>
+        Cat = 0,
+        /// <summary>Linea DTR della porta di manipolazione.</summary>
+        Dtr = 1,
+        /// <summary>Linea RTS della porta di manipolazione.</summary>
+        Rts = 2,
+        /// <summary>Nessun PTT: ci pensa il break-in della radio.</summary>
+        None = 3,
+    }
+
+    /// <summary>Linea che manipola il CW (DTR o RTS di una porta seriale), con l'eventuale PTT sull'altra linea.</summary>
     public interface IKeyLine : IDisposable
     {
         void SetKey(bool down);
+        /// <summary>Il PTT è su una linea di questa porta (non via CAT).</summary>
+        bool HasPtt => false;
+        void SetPtt(bool on) { }
     }
 
     /// <summary>
@@ -78,18 +94,23 @@ namespace HfSunSdr.Yaesu
     }
 
     /// <summary>
-    /// Manipolazione con DTR o RTS di una porta seriale (sul FTDX10 la «Standard COM Port», con il menu
-    /// «PC KEYING» della radio su DTR o RTS).
+    /// Manipolazione con DTR o RTS di una porta seriale (sul FTDX10 la «Standard COM Port», con i menu della radio
+    /// per KEYING e PTT sulle stesse linee); il PTT può stare sull'altra linea della stessa porta.
     /// </summary>
     public sealed class SerialKeyLine : IKeyLine
     {
         private readonly SerialPort _port;
         private readonly bool _rts;
+        private readonly PttMode _ptt;
         public string PortName => _port.PortName;
+        public bool HasPtt => _ptt is PttMode.Dtr or PttMode.Rts;
 
-        public SerialKeyLine(string port, bool useRts)
+        public SerialKeyLine(string port, bool useRts, PttMode ptt = PttMode.Cat)
         {
+            if ((ptt == PttMode.Rts && useRts) || (ptt == PttMode.Dtr && !useRts))
+                throw new ArgumentException(Lang.T("KEY e PTT non possono stare sulla stessa linea", "KEY and PTT cannot share the same line"));
             _rts = useRts;
+            _ptt = ptt;
             _port = new SerialPort(port, 9600, Parity.None, 8, StopBits.One) { Handshake = Handshake.None, DtrEnable = false, RtsEnable = false };
             _port.Open();
         }
@@ -99,9 +120,16 @@ namespace HfSunSdr.Yaesu
             if (_rts) _port.RtsEnable = down; else _port.DtrEnable = down;
         }
 
+        public void SetPtt(bool on)
+        {
+            if (_ptt == PttMode.Rts) _port.RtsEnable = on;
+            else if (_ptt == PttMode.Dtr) _port.DtrEnable = on;
+        }
+
         public void Dispose()
         {
             try { SetKey(false); } catch { }
+            try { SetPtt(false); } catch { }
             try { _port.Close(); } catch { }
             _port.Dispose();
         }

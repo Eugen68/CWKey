@@ -147,7 +147,7 @@ namespace HfSunSdr.App
             ToolTip.SetTip(gear, Lang.T("Impostazioni", "Settings"));
             gear.Click += async (_, _) =>
             {
-                var old = (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz));
+                var old = (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz));
 #if MB1
                 var oldCat = (_s.CatEnabled, _s.CatPort, _s.CatBaud, _s.CatId, _s.CatAutoSend);
 #endif
@@ -158,7 +158,7 @@ namespace HfSunSdr.App
                     ApplySettings();
                     _macroPanel.Reload();
                     ApplySpotPlaces();
-                    if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz))) { if (_engine.Tci != null) _engine.Connect(); }
+                    if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz))) { if (_engine.Tci != null) _engine.Connect(); }
                     // nuova larghezza di banda dello skimmer: subito, senza spegnerlo e riaccenderlo
                     else if (oldIq != _s.IqRate && _engine.SkimmerOn) _engine.SetSkimmer(true);
                     _engine.StartSpotServer();

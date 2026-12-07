@@ -62,7 +62,12 @@ namespace HfSunSdr.Tests
         {
             public readonly Stopwatch Clock = Stopwatch.StartNew();
             public readonly List<(bool down, double ms)> Edges = new();
-            public void SetKey(bool down) { lock (Edges) Edges.Add((down, Clock.Elapsed.TotalMilliseconds)); }
+            /// <summary>Tutto in ordine: «K1»/«K0» tasto, «P1»/«P0» PTT.</summary>
+            public readonly List<string> Events = new();
+            public bool PttLine;
+            public bool HasPtt => PttLine;
+            public void SetKey(bool down) { lock (Edges) { Edges.Add((down, Clock.Elapsed.TotalMilliseconds)); Events.Add(down ? "K1" : "K0"); } }
+            public void SetPtt(bool on) { lock (Edges) Events.Add(on ? "P1" : "P0"); }
             public void Dispose() { }
         }
 
@@ -460,6 +465,97 @@ namespace HfSunSdr.Tests
                 Wait(() => { lock (log) return log.Any(l => l.Contains("Port is not available")); });
                 Assert.False(c.Ready);
             }
+        }
+
+        // ---------------------------------------------------------------- KEY e PTT su DTR/RTS
+
+        private static List<string> SendWithKey(FakeFtdx10 radio, FakeKey key, PttMode ptt, string text)
+        {
+            using var c = new YaesuClient(() => radio, () => key, null, "TEST") { PollMs = 20, Ptt = ptt };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            c.SetCwMacrosDelayAsync(20).Wait();
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SendCwAsync(text).Wait();
+            Assert.True(empty.Wait(5000));
+            lock (key.Edges) return key.Events.ToList();
+        }
+
+        [Fact]
+        public void PTT_sull_altra_linea()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey { PttLine = true };
+            var ev = SendWithKey(radio, key, PttMode.Rts, "E");
+            // PTT prima del primo segno, tolto dopo l'ultimo
+            Assert.Equal("P1", ev.First());
+            Assert.Equal("K1", ev[1]);
+            Assert.Equal("P0", ev.Last());
+            Assert.Equal("K0", ev[^2]);
+            Assert.False(radio.Has("TX1"));   // niente PTT via CAT
+        }
+
+        [Fact]
+        public void PTT_nessuno_solo_break_in()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey();
+            var ev = SendWithKey(radio, key, PttMode.None, "E");
+            Assert.DoesNotContain("P1", ev);
+            Assert.False(radio.Has("TX1"));
+            Assert.Contains("K1", ev);
+        }
+
+        [Fact]
+        public void PTT_via_CAT()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey();
+            SendWithKey(radio, key, PttMode.Cat, "E");
+            Assert.True(radio.Has("TX1"));
+            Assert.True(radio.Has("TX0"));
+        }
+
+        [Fact]
+        public void KEY_e_PTT_non_sulla_stessa_linea()
+        {
+            Assert.Throws<ArgumentException>(() => new SerialKeyLine("COM99", useRts: true, ptt: PttMode.Rts));
+            Assert.Throws<ArgumentException>(() => new SerialKeyLine("COM99", useRts: false, ptt: PttMode.Dtr));
+        }
+
+        // ---------------------------------------------------------------- nomi delle porte
+
+        [Fact]
+        public void Nomi_delle_porte_del_CP2105()
+        {
+            Assert.Equal("Silicon Labs CP2105 Dual USB to UART Bridge Controller Enhanced COM Port",
+                ComPorts.Describe("usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if00-port0"));
+            Assert.Equal("Silicon Labs CP2105 Dual USB to UART Bridge Controller Standard COM Port",
+                ComPorts.Describe("usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if01-port0"));
+            Assert.Equal("FTDI FT232R USB UART (if00)", ComPorts.Describe("usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0"));
+            var p = new ComPortInfo("COM6", "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port");
+            Assert.True(p.IsStandard);
+            Assert.False(p.IsEnhanced);
+            Assert.Equal("COM6 – Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port", p.ToString());
+            Assert.Equal("COM7", new ComPortInfo("COM7", "").ToString());
+        }
+
+        [Fact]
+        public void Porte_lette_da_by_id()
+        {
+            if (OperatingSystem.IsWindows()) return;
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "byid-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                System.IO.File.CreateSymbolicLink(System.IO.Path.Combine(dir, "usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if01-port0"), "../../ttyUSB1");
+                var names = new Dictionary<string, string>();
+                ComPorts.FromById(names, dir);
+                var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "../../ttyUSB1"));
+                Assert.Contains("Standard COM Port", names[full]);
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
         }
     }
 }

@@ -45,6 +45,8 @@ namespace HfSunSdr.Settings
         public string YaesuKeyPort { get; set; } = "";
         /// <summary>Yaesu: manipolazione su RTS invece che su DTR.</summary>
         public bool YaesuKeyRts { get; set; }
+        /// <summary>Yaesu: PTT con la manipolazione DTR/RTS: 0 CAT (TX1), 1 DTR, 2 RTS, 3 nessuno (break-in).</summary>
+        public int YaesuPtt { get; set; }
         /// <summary>Yaesu: scheda audio della radio (vuoto = la prima «USB Audio CODEC»).</summary>
         public string YaesuAudio { get; set; } = "";
         /// <summary>Yaesu: scheda stereo con l'IQ dell'SDR sul tap RF (vuoto = niente skimmer).</summary>

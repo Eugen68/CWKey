@@ -279,22 +279,43 @@ namespace HfSunSdr.App
             var yVia = Add(Lang.T("CAT", "CAT"), new ComboBox { ItemsSource = new[] { Lang.T("Porta COM diretta", "Direct COM port"), "OmniRig Rig1", "OmniRig Rig2" }, SelectedIndex = Math.Clamp(s.YaesuCatVia, 0, 2) });
             ToolTip.SetTip(yVia, Lang.T("Porta COM diretta: solo CWKey usa il CAT. OmniRig (Windows): OmniRig tiene la porta della radio e la divide con CW Skimmer, SDRuno, il log… In OmniRig scegli la radio FTDX10, la porta Enhanced e la velocità; qui solo Rig1 o Rig2",
                 "Direct COM port: only CWKey uses the CAT. OmniRig (Windows): OmniRig holds the radio port and shares it with CW Skimmer, SDRuno, the logger… Set the FTDX10, the Enhanced port and the speed in OmniRig; here only Rig1 or Rig2"));
-            var comPorts = new System.Collections.Generic.List<string>(HfSunSdr.Yaesu.SerialCatLink.Ports());
-            if (!string.IsNullOrWhiteSpace(s.YaesuCatPort) && !comPorts.Contains(s.YaesuCatPort)) comPorts.Add(s.YaesuCatPort);
-            var yCat = Add(Lang.T("Porta CAT", "CAT port"), new ComboBox { ItemsSource = comPorts, SelectedIndex = comPorts.IndexOf(s.YaesuCatPort) });
+            // porte con il loro nome (Windows: «Silicon Labs Dual CP2105 … Enhanced/Standard COM Port»)
+            var portInfo = HfSunSdr.Yaesu.ComPorts.List();
+            if (!string.IsNullOrWhiteSpace(s.YaesuCatPort) && !portInfo.Exists(p => p.Port.Equals(s.YaesuCatPort, StringComparison.OrdinalIgnoreCase)))
+                portInfo.Add(new HfSunSdr.Yaesu.ComPortInfo(s.YaesuCatPort, Lang.T("non presente", "not present")));
+            if (!string.IsNullOrWhiteSpace(s.YaesuKeyPort) && !portInfo.Exists(p => p.Port.Equals(s.YaesuKeyPort, StringComparison.OrdinalIgnoreCase)))
+                portInfo.Add(new HfSunSdr.Yaesu.ComPortInfo(s.YaesuKeyPort, Lang.T("non presente", "not present")));
+            int PortIndex(string port) => portInfo.FindIndex(p => p.Port.Equals(port, StringComparison.OrdinalIgnoreCase));
+            // nessuna porta scelta: la Enhanced del FTDX10, se c'è
+            int catIndex = string.IsNullOrWhiteSpace(s.YaesuCatPort) ? portInfo.FindIndex(p => p.IsEnhanced) : PortIndex(s.YaesuCatPort);
+            var yCat = Add(Lang.T("Porta CAT", "CAT port"), new ComboBox { ItemsSource = portInfo, SelectedIndex = catIndex });
             ToolTip.SetTip(yCat, Lang.T("La «Enhanced COM Port» del FTDX10 (Windows: Gestione dispositivi › Porte, «Silicon Labs Dual CP2105 … Enhanced COM Port»)", "The FTDX10 \"Enhanced COM Port\" (Windows: Device Manager › Ports, \"Silicon Labs Dual CP2105 … Enhanced COM Port\")"));
             int[] yBauds = { 4800, 9600, 19200, 38400 };
             var yBaud = Add(Lang.T("Velocità (baud)", "Speed (baud)"), new ComboBox { ItemsSource = yBauds, SelectedIndex = Math.Max(0, Array.IndexOf(yBauds, s.YaesuBaud)) });
             ToolTip.SetTip(yBaud, Lang.T("La stessa del menu della radio OPERATION SETTING › GENERAL › CAT RATE", "The same as the radio menu OPERATION SETTING › GENERAL › CAT RATE"));
-            var keyPorts = new System.Collections.Generic.List<string> { Lang.T("Keyer della radio (CAT)", "Radio keyer (CAT)") };
-            keyPorts.AddRange(HfSunSdr.Yaesu.SerialCatLink.Ports());
-            if (!string.IsNullOrWhiteSpace(s.YaesuKeyPort) && !keyPorts.Contains(s.YaesuKeyPort)) keyPorts.Add(s.YaesuKeyPort);
-            var yKey = Add(Lang.T("Trasmissione CW", "CW transmit"), new ComboBox { ItemsSource = keyPorts, SelectedIndex = string.IsNullOrWhiteSpace(s.YaesuKeyPort) ? 0 : keyPorts.IndexOf(s.YaesuKeyPort) });
+            var keyPorts = new System.Collections.Generic.List<object> { Lang.T("Keyer della radio (CAT)", "Radio keyer (CAT)") };
+            keyPorts.AddRange(portInfo);
+            var yKey = Add(Lang.T("Trasmissione CW", "CW transmit"), new ComboBox { ItemsSource = keyPorts, SelectedIndex = string.IsNullOrWhiteSpace(s.YaesuKeyPort) ? 0 : PortIndex(s.YaesuKeyPort) + 1 });
             ToolTip.SetTip(yKey, Lang.T("Keyer della radio: il testo va nella memoria del keyer del FTDX10 via CAT (a pezzi di 50 caratteri; il break-in della radio va acceso). " +
-                "Oppure una porta COM, di solito la «Standard COM Port»: il programma manipola DTR o RTS; sulla radio metti PC KEYING su DTR o RTS",
+                "Oppure una porta COM, di solito la «Standard COM Port»: il programma manipola KEY e PTT su DTR o RTS come scegli qui sotto",
                 "Radio keyer: the text goes into the FTDX10 keyer memory via CAT (in 50-character pieces; turn on the radio break-in). " +
-                "Or a COM port, usually the \"Standard COM Port\": the program keys DTR or RTS; on the radio set PC KEYING to DTR or RTS"));
-            var yLine = Add(Lang.T("Linea di manipolazione", "Keying line"), new ComboBox { ItemsSource = new[] { "DTR", "RTS" }, SelectedIndex = s.YaesuKeyRts ? 1 : 0 });
+                "Or a COM port, usually the \"Standard COM Port\": the program drives KEY and PTT on DTR or RTS as chosen below"));
+            var yLine = Add(Lang.T("KEY (manipolazione)", "KEY (keying)"), new ComboBox { ItemsSource = new[] { "DTR", "RTS" }, SelectedIndex = s.YaesuKeyRts ? 1 : 0 });
+            ToolTip.SetTip(yLine, Lang.T("La linea che manipola il CW; sulla radio lo stesso nel menu di KEYING della porta USB", "The line that keys the CW; on the radio the same in the USB port KEYING menu"));
+            var yPtt = Add("PTT", new ComboBox { ItemsSource = new[] { Lang.T("CAT (TX1)", "CAT (TX1)"), "DTR", "RTS", Lang.T("Nessuno (break-in della radio)", "None (radio break-in)") }, SelectedIndex = Math.Clamp(s.YaesuPtt, 0, 3) });
+            ToolTip.SetTip(yPtt, Lang.T("Come passa in trasmissione prima del primo segno (poi aspetta il «Ritardo PTT → CW»): comando CAT, l'altra linea della stessa porta (sulla radio il PTT della porta USB sulla stessa linea) o nessuno se basta il break-in. KEY e PTT non possono stare sulla stessa linea",
+                "How it switches to transmit before the first element (then waits the \"PTT → CW delay\"): CAT command, the other line of the same port (on the radio the USB port PTT on the same line) or none if break-in is enough. KEY and PTT cannot share a line"));
+            // KEY e PTT su linee diverse: se coincidono il PTT va sull'altra
+            void FixPtt(bool keyChanged)
+            {
+                int key = yLine.SelectedIndex + 1;   // 1 DTR, 2 RTS come PttMode
+                if (yPtt.SelectedIndex != key) return;
+                if (keyChanged) yPtt.SelectedIndex = key == 1 ? 2 : 1;
+                else yLine.SelectedIndex = key == 1 ? 1 : 0;
+            }
+            yLine.SelectionChanged += (_, _) => FixPtt(true);
+            yPtt.SelectionChanged += (_, _) => FixPtt(false);
+            FixPtt(true);
             var audioNames = SoundCard.InputNames();
             audioNames.Insert(0, Lang.T($"Automatica («{SoundCard.YaesuCodec}»)", $"Automatic (\"{SoundCard.YaesuCodec}\")"));
             if (!string.IsNullOrWhiteSpace(s.YaesuAudio) && !audioNames.Contains(s.YaesuAudio)) audioNames.Add(s.YaesuAudio);
@@ -315,7 +336,7 @@ namespace HfSunSdr.App
 
             var tciRows = new Control[] { tciHead, host, port, rx };
             var flexRows = new Control[] { flexHead, flexHost, flexPort, slice, dax };
-            var yaesuRows = new Control[] { yHead, yVia, yCat, yBaud, yKey, yLine, yAudio, yIq, yCenter, yCal };
+            var yaesuRows = new Control[] { yHead, yVia, yCat, yBaud, yKey, yLine, yPtt, yAudio, yIq, yCenter, yCal };
             void ShowRadio()
             {
                 int kind = radio.SelectedIndex;
@@ -323,6 +344,7 @@ namespace HfSunSdr.App
                 foreach (var c in flexRows) SetRowVisible(c, kind == 1);
                 foreach (var c in yaesuRows) SetRowVisible(c, kind == 2);
                 SetRowVisible(yLine, kind == 2 && yKey.SelectedIndex > 0);
+                SetRowVisible(yPtt, kind == 2 && yKey.SelectedIndex > 0);
                 SetRowVisible(yCat, kind == 2 && yVia.SelectedIndex == 0);
                 SetRowVisible(yBaud, kind == 2 && yVia.SelectedIndex == 0);
                 SetRowVisible(yCenter, kind == 2 && yIq.SelectedIndex > 0);
@@ -465,11 +487,12 @@ namespace HfSunSdr.App
             ok.Click += (_, _) =>
             {
                 s.Radio = radio.SelectedIndex switch { 1 => "flex", 2 => "yaesu", _ => "sunsdr" };
-                s.YaesuCatPort = yCat.SelectedItem as string ?? s.YaesuCatPort;
+                s.YaesuCatPort = yCat.SelectedItem is HfSunSdr.Yaesu.ComPortInfo cp ? cp.Port : s.YaesuCatPort;
                 s.YaesuCatVia = Math.Max(0, yVia.SelectedIndex);
                 s.YaesuBaud = yBaud.SelectedItem is int yb ? yb : 4800;
-                s.YaesuKeyPort = yKey.SelectedIndex > 0 ? yKey.SelectedItem as string ?? "" : "";
+                s.YaesuKeyPort = yKey.SelectedItem is HfSunSdr.Yaesu.ComPortInfo kp ? kp.Port : "";
                 s.YaesuKeyRts = yLine.SelectedIndex == 1;
+                s.YaesuPtt = Math.Max(0, yPtt.SelectedIndex);
                 s.YaesuAudio = yAudio.SelectedIndex > 0 ? yAudio.SelectedItem as string ?? "" : "";
                 s.YaesuIqDevice = yIq.SelectedIndex > 0 ? yIq.SelectedItem as string ?? "" : "";
                 s.YaesuSdrCenterHz = (long)Math.Round((double)(yCenter.Value ?? 0) * 1000);
