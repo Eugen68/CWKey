@@ -31,3 +31,8 @@ SunKey (HF-Sun-SDR) — componenti e codice di terzi
 8. cty.dat (prefissi DXCC) — Jim Reisert AD1C, https://www.country-files.com
    Lo stesso file usato da N1MM+, Log4OM, WSJT-X e JTDX; una copia è dentro il programma (data/cty.dat) per
    controllare i nominativi. Un cty.dat più recente accanto al programma o in Documenti › SunKey ha la precedenza.
+
+9. PortAudio — https://github.com/PortAudio/portaudio — Copyright (c) 1999-2011 Ross Bencina e Phil Burk,
+   licenza in stile MIT. Legge l'audio della scheda USB della radio (Yaesu FTDX10).
+   Il collegamento per .NET è PortAudioSharp2 (https://github.com/csukuangfj/PortAudioSharp2, codice preso da
+   PortAudioSharp di Bassoon, https://gitlab.com/define-private-public/Bassoon), con le librerie native incluse.

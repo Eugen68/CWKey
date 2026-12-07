@@ -4,7 +4,7 @@
 
 # HF-Sun-SDR · CWKey
 
-*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI and for FlexRadio 6000/8000 series via the SmartSDR API, for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
+*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI, for FlexRadio 6000/8000 series via the SmartSDR API and for the Yaesu FTDX10 via USB CAT (decoder and keyer; no skimmer, the radio sends no IQ), for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
 
 Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **ExpertSDR3**), collegato alla radio con il **TCI**, e per i **FlexRadio serie 6000 e 8000** (FLEX-6400/6500/6600/6700, FLEX-8400/8600, Aurora) con l'**API di SmartSDR** v3/v4: niente cavi audio, niente schede virtuali. La radio si sceglie in ⚙ › Radio. Prima si chiamava **SunKey**. Scritto in C# con .NET 8 e Avalonia, per Windows, Linux e macOS.
 
@@ -17,6 +17,15 @@ Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **Ex
 - Skimmer: flusso `dax_iq` del panorama della slice a 48/96/192 kHz. Spot e 599 sul panorama di SmartSDR (`spot add`). L'XIT/split è l'XIT della slice (±99,999 kHz).
 - Il ritardo PTT → CW è il TX Delay di SmartSDR e CWKey non lo cambia.
 - Provato su un FLEX-8600. Su Windows, con la rete impostata come «Pubblica», il firewall può bloccare audio e IQ in arrivo dalla radio: aggiungi CWKey alle app consentite (Rete privata e pubblica).
+
+### Yaesu FTDX10 (CAT sul cavo USB)
+
+- Un solo cavo USB tra radio e PC: il FTDX10 si presenta come due porte COM (CP2105: **Enhanced** e **Standard**) e una scheda audio **USB Audio CODEC**. In ⚙ › Radio scegli «Yaesu FTDX10», la porta CAT (Enhanced) e la stessa velocità del menu della radio **CAT RATE**.
+- Frequenza, modo (CW-U/CW-L), split, TX, velocità del keyer (KS) e pitch CW (KP) si leggono dalla radio ogni 200 ms; il clic sulla cascata e l'XIT/split muovono VFO A e VFO B.
+- Audio per il decodificatore dalla scheda USB della radio (PortAudio, Windows, Linux e macOS); si può scegliere un'altra scheda in ⚙.
+- Trasmissione CW a scelta: **keyer della radio** via CAT (il testo va nella memoria del keyer a pezzi di 50 caratteri e parte con KY; il break-in della radio va acceso) oppure **DTR/RTS** della porta Standard (sulla radio PC KEYING su DTR o RTS): CWKey fa il tempo dei segni, passa in TX via CAT e rispetta il ritardo PTT → CW.
+- Il FTDX10 non manda IQ al PC: lo **skimmer su tutta la banda non è disponibile**, e non ci sono spot sul panorama.
+- Funziona con lo stesso CAT anche su FTDX101D/MP e FT-710 (non provato). *Da provare sulla radio: i comandi KM/KY del keyer.*
 
 <p>
 <img src="docs/images/skimmer.png" width="420" alt="Skimmer con le frecce dei 599">

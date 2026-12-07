@@ -28,9 +28,9 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
   </ItemGroup>
-  <!-- SunKeyMB1: porta CAT Kenwood sulle COM del retro dell'MB1 -->
-  <ItemGroup Condition="'$(Edition)' == 'MB1'">
-    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  <!-- audio dalla scheda USB della radio (FTDX10): PortAudio con le librerie native per Windows, Linux e macOS -->
+  <ItemGroup>
+    <PackageReference Include="PortAudioSharp2" Version="1.0.6" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\packaging\icon.png" LogicalName="SunKey.icon.png" />
