@@ -662,14 +662,14 @@ namespace HfSunSdr.Yaesu
         }
 
         /// <summary>
-        /// Keyer della radio: il testo va nella memoria scelta (KM1…}) e parte con KY1. La radio non dice quale carattere
+        /// Keyer della radio: il testo va nella memoria scelta (KMn…}) e parte con KY6…KYA. La radio non dice quale carattere
         /// sta trasmettendo: l'eco segue il tempo calcolato alla velocità del keyer.
         /// </summary>
         private void PlayOnRadio(string text, int gen)
         {
             SaveMemory();
             int m = KeyerMemory;
-            Send($"KM{m}{text.TrimEnd()}}};KY{m};");
+            Send($"KM{m}{text.TrimEnd()}}};KY{YaesuCat.TextMemoryPlay(m)};");
             double unit = CwTimeline.UnitMs(CwMacrosSpeed > 0 ? CwMacrosSpeed : 25);
             var sw = Stopwatch.StartNew();
             double at = 0;

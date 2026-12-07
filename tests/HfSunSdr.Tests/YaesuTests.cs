@@ -235,7 +235,7 @@ namespace HfSunSdr.Tests
             Assert.True(c.SendCwAsync("tu 5nn |bt|").Result);
             Assert.True(empty.Wait(5000));
             Assert.True(radio.Has("KM1TU 5NN =}"));
-            Assert.True(radio.Has("KY1"));
+            Assert.True(radio.Has("KY6"));
             lock (echo) Assert.Equal("TU5NNBT", echo.ToString());
         }
 
@@ -253,7 +253,7 @@ namespace HfSunSdr.Tests
             Assert.True(empty.Wait(5000));
             Assert.True(radio.Has("KM3"));          // letta prima
             Assert.True(radio.Has("KM3TEST}"));     // usata
-            Assert.True(radio.Has("KY3"));
+            Assert.True(radio.Has("KY8"));
             Assert.False(radio.Has("KM1TEST}"));    // la memoria 1 non si tocca
             Wait(() => radio.Memories[2] == "UR 5NN 5NN TU");
             Assert.True(radio.Has("KM3" + "UR 5NN 5NN TU".PadRight(50)));   // rimessa byte per byte, con gli spazi
@@ -463,12 +463,12 @@ namespace HfSunSdr.Tests
             Assert.Equal("ID0761;FA007012000;FB007013000;MD03;TX0;ST0;KP35;", got.ToString());
             Assert.Empty(rig.Custom);   // AI0 non va alla radio: OmniRig la legge per conto suo
 
-            link.Write("FA014025000;MD07;ST1;TX1;KS028;KM1CQ TEST};KY1;");
+            link.Write("FA014025000;MD07;ST1;TX1;KS028;KM1CQ TEST};KY6;");
             Assert.Equal(14_025_000, rig.FreqA);
             Assert.Equal(OmniRigLink.PM_CW_L, rig.Mode);
             Assert.Equal(OmniRigLink.PM_SPLITON, rig.Split);
             Assert.Equal(OmniRigLink.PM_TX, rig.Tx);
-            Assert.Equal(new[] { "KS028;", "KM1CQ TEST};", "KY1;" }, rig.Custom);
+            Assert.Equal(new[] { "KS028;", "KM1CQ TEST};", "KY6;" }, rig.Custom);
             got.Clear();
             link.Write("KS;");
             Assert.Equal("KS028;", got.ToString());

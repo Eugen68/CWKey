@@ -90,6 +90,12 @@ namespace HfSunSdr.Yaesu
         };
 
         /// <summary>
+        /// Parametro di KY per far partire la memoria di testo 1–5 scritta con KM: sul FTDX10 «6»…«A»
+        /// (KY1…KY5 sono le memorie MESSAGE registrate col tasto e rispondono «?;» se sono di testo; provato sulla radio).
+        /// </summary>
+        public static char TextMemoryPlay(int memory) => "6789A"[Math.Clamp(memory, 1, 5) - 1];
+
+        /// <summary>
         /// Testo per la memoria del keyer della radio: maiuscolo, una riga, solo i caratteri che il keyer conosce.
         /// AR e BT diventano «+» e «=»; le altre abbreviazioni unite partono come lettere.
         /// </summary>
