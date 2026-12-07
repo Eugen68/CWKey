@@ -276,6 +276,9 @@ namespace HfSunSdr.App
             ToolTip.SetTip(dax, Lang.T("Canale DAX per l'audio del decodificatore, se la slice non ne ha già uno (l'audio arriva in rete, non serve il programma DAX). Lo skimmer usa il DAX IQ con lo stesso numero (1–4)", "DAX channel for the decoder audio, if the slice has none yet (the audio comes over the network, the DAX program is not needed). The skimmer uses DAX IQ with the same number (1–4)"));
 
             var yHead = Head(Lang.T("Collegamento Yaesu FTDX10 (cavo USB)", "Yaesu FTDX10 connection (USB cable)"));
+            var yVia = Add(Lang.T("CAT", "CAT"), new ComboBox { ItemsSource = new[] { Lang.T("Porta COM diretta", "Direct COM port"), "OmniRig Rig1", "OmniRig Rig2" }, SelectedIndex = Math.Clamp(s.YaesuCatVia, 0, 2) });
+            ToolTip.SetTip(yVia, Lang.T("Porta COM diretta: solo CWKey usa il CAT. OmniRig (Windows): OmniRig tiene la porta della radio e la divide con CW Skimmer, SDRuno, il log… In OmniRig scegli la radio FTDX10, la porta Enhanced e la velocità; qui solo Rig1 o Rig2",
+                "Direct COM port: only CWKey uses the CAT. OmniRig (Windows): OmniRig holds the radio port and shares it with CW Skimmer, SDRuno, the logger… Set the FTDX10, the Enhanced port and the speed in OmniRig; here only Rig1 or Rig2"));
             var comPorts = new System.Collections.Generic.List<string>(HfSunSdr.Yaesu.SerialCatLink.Ports());
             if (!string.IsNullOrWhiteSpace(s.YaesuCatPort) && !comPorts.Contains(s.YaesuCatPort)) comPorts.Add(s.YaesuCatPort);
             var yCat = Add(Lang.T("Porta CAT", "CAT port"), new ComboBox { ItemsSource = comPorts, SelectedIndex = comPorts.IndexOf(s.YaesuCatPort) });
@@ -312,7 +315,7 @@ namespace HfSunSdr.App
 
             var tciRows = new Control[] { tciHead, host, port, rx };
             var flexRows = new Control[] { flexHead, flexHost, flexPort, slice, dax };
-            var yaesuRows = new Control[] { yHead, yCat, yBaud, yKey, yLine, yAudio, yIq, yCenter, yCal };
+            var yaesuRows = new Control[] { yHead, yVia, yCat, yBaud, yKey, yLine, yAudio, yIq, yCenter, yCal };
             void ShowRadio()
             {
                 int kind = radio.SelectedIndex;
@@ -320,10 +323,13 @@ namespace HfSunSdr.App
                 foreach (var c in flexRows) SetRowVisible(c, kind == 1);
                 foreach (var c in yaesuRows) SetRowVisible(c, kind == 2);
                 SetRowVisible(yLine, kind == 2 && yKey.SelectedIndex > 0);
+                SetRowVisible(yCat, kind == 2 && yVia.SelectedIndex == 0);
+                SetRowVisible(yBaud, kind == 2 && yVia.SelectedIndex == 0);
                 SetRowVisible(yCenter, kind == 2 && yIq.SelectedIndex > 0);
                 SetRowVisible(yCal, kind == 2 && yIq.SelectedIndex > 0);
             }
             yIq.SelectionChanged += (_, _) => ShowRadio();
+            yVia.SelectionChanged += (_, _) => ShowRadio();
             yKey.SelectionChanged += (_, _) => ShowRadio();
             radio.SelectionChanged += (_, _) => ShowRadio();
             ShowRadio();
@@ -460,6 +466,7 @@ namespace HfSunSdr.App
             {
                 s.Radio = radio.SelectedIndex switch { 1 => "flex", 2 => "yaesu", _ => "sunsdr" };
                 s.YaesuCatPort = yCat.SelectedItem as string ?? s.YaesuCatPort;
+                s.YaesuCatVia = Math.Max(0, yVia.SelectedIndex);
                 s.YaesuBaud = yBaud.SelectedItem is int yb ? yb : 4800;
                 s.YaesuKeyPort = yKey.SelectedIndex > 0 ? yKey.SelectedItem as string ?? "" : "";
                 s.YaesuKeyRts = yLine.SelectedIndex == 1;

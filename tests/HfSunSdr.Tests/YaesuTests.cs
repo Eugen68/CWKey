@@ -262,9 +262,10 @@ namespace HfSunSdr.Tests
             lock (key.Edges) e = key.Edges.ToList();
             // T: giù 3 punti, su 3; E: giù 1 punto, su 3
             Assert.True(e[0].down); Assert.False(e[1].down); Assert.True(e[2].down); Assert.False(e[3].down);
-            Assert.InRange(e[1].ms - e[0].ms, 110, 150);   // linea: 120 ms
-            Assert.InRange(e[2].ms - e[1].ms, 110, 150);   // tra caratteri: 120 ms
-            Assert.InRange(e[3].ms - e[2].ms, 30, 60);     // punto: 40 ms
+            // tempi contati dall'inizio (il keyer recupera i ritardi, non li somma): linea 120 ms, pausa 120 ms, punto 40 ms
+            Assert.InRange(e[1].ms - e[0].ms, 115, 160);
+            Assert.InRange(e[2].ms - e[0].ms, 235, 280);
+            Assert.InRange(e[3].ms - e[0].ms, 275, 320);
         }
 
         [Fact]
@@ -382,6 +383,83 @@ namespace HfSunSdr.Tests
             var best = sk!.Channels.Where(ch => ch.Text.Contains("YO3ABC")).OrderBy(ch => Math.Abs(ch.FrequencyHz - 14_041_250)).FirstOrDefault();
             Assert.NotNull(best);
             Assert.InRange(best!.FrequencyHz, 14_041_250 - 60, 14_041_250 + 60);
+        }
+
+        // ---------------------------------------------------------------- OmniRig
+
+        private sealed class FakeOmniRig : IOmniRig
+        {
+            public int Status { get; set; } = OmniRigLink.ST_ONLINE;
+            public string StatusStr => Status == OmniRigLink.ST_ONLINE ? "On-line" : "Port is not available";
+            public string RigType { get; set; } = "FTDX-10";
+            public int Freq => FreqA;
+            public int FreqA { get; set; } = 7_012_000;
+            public int FreqB { get; set; } = 7_013_000;
+            public int Mode { get; set; } = OmniRigLink.PM_CW_U;
+            public int Split { get; set; } = OmniRigLink.PM_SPLITOFF;
+            public int Tx { get; set; } = OmniRigLink.PM_RX;
+            public int Pitch { get; set; } = 650;
+            public readonly List<string> Custom = new();
+            public void SendCustomCommand(string command) { lock (Custom) Custom.Add(command); }
+        }
+
+        [Fact]
+        public void OmniRig_risponde_come_la_radio()
+        {
+            var rig = new FakeOmniRig();
+            var link = new OmniRigLink(rig, 1);
+            var got = new StringBuilder();
+            link.Received += r => got.Append(r);
+            link.Write("AI0;ID;FA;FB;MD0;TX;ST;KP;KS;");
+            Assert.Equal("ID0761;FA007012000;FB007013000;MD03;TX0;ST0;KP35;", got.ToString());
+            Assert.Empty(rig.Custom);   // AI0 non va alla radio: OmniRig la legge per conto suo
+
+            link.Write("FA014025000;MD07;ST1;TX1;KS028;KM1CQ TEST};KY1;");
+            Assert.Equal(14_025_000, rig.FreqA);
+            Assert.Equal(OmniRigLink.PM_CW_L, rig.Mode);
+            Assert.Equal(OmniRigLink.PM_SPLITON, rig.Split);
+            Assert.Equal(OmniRigLink.PM_TX, rig.Tx);
+            Assert.Equal(new[] { "KS028;", "KM1CQ TEST};", "KY1;" }, rig.Custom);
+            got.Clear();
+            link.Write("KS;");
+            Assert.Equal("KS028;", got.ToString());
+        }
+
+        [Fact]
+        public void FTDX10_attraverso_OmniRig()
+        {
+            var rig = new FakeOmniRig { Mode = OmniRigLink.PM_CW_L };
+            using var c = new YaesuClient(() => new OmniRigLink(rig, 2), null, null, "OmniRig Rig2") { PollMs = 20 };
+            c.Start();
+            Wait(() => c.Ready && c.Device == "FTDX10" && c.CwPitchHz == 650);
+            Assert.True(c.IsCwLower);
+            Assert.Equal(7_012_000, c.FreqA);
+            rig.FreqA = 7_021_500;   // CW Skimmer o SDRuno cambiano frequenza attraverso OmniRig
+            Wait(() => c.FreqA == 7_021_500);
+            c.SetFreqAAsync(7_030_000).Wait();
+            Assert.Equal(7_030_000, rig.FreqA);
+
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SetCwMacrosSpeedAsync(60).Wait();
+            c.SendCwAsync("TU").Wait();
+            Assert.True(empty.Wait(5000));
+            lock (rig.Custom) Assert.Contains("KM1TU};", rig.Custom);
+        }
+
+        [Fact]
+        public void OmniRig_senza_radio_dice_perche()
+        {
+            var rig = new FakeOmniRig { Status = 2 };
+            var c = new YaesuClient(() => new OmniRigLink(rig, 1), null, null, "OmniRig Rig1") { PollMs = 20, ReplyTimeout = TimeSpan.FromMilliseconds(200) };
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            using (c)
+            {
+                c.Start();
+                Wait(() => { lock (log) return log.Any(l => l.Contains("Port is not available")); });
+                Assert.False(c.Ready);
+            }
         }
     }
 }

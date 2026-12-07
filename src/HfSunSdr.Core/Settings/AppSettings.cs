@@ -38,6 +38,8 @@ namespace HfSunSdr.Settings
 
         /// <summary>Yaesu FTDX10: porta CAT (Enhanced COM Port del cavo USB) e velocità (menu «CAT RATE»).</summary>
         public string YaesuCatPort { get; set; } = "";
+        /// <summary>Yaesu: CAT da 0 = porta COM diretta, 1 = OmniRig Rig1, 2 = OmniRig Rig2.</summary>
+        public int YaesuCatVia { get; set; }
         public int YaesuBaud { get; set; } = 4800;
         /// <summary>Yaesu: porta per manipolare con DTR/RTS (Standard COM Port); vuota = keyer della radio via CAT.</summary>
         public string YaesuKeyPort { get; set; } = "";

@@ -45,6 +45,7 @@ namespace HfSunSdr.Yaesu
         private IAudioSource? _audio;
         private Task? _loop;
         private string _lastError = "";
+        private string _hint = "";
         private long _lastReplyTicks;
 
         /// <summary>Tempo massimo senza risposte prima di riaprire la porta.</summary>
@@ -62,6 +63,12 @@ namespace HfSunSdr.Yaesu
                    string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts),
                    openAudio, $"{catPort} {baud.ToString(CultureInfo.InvariantCulture)}")
         { }
+
+        /// <summary>CAT attraverso OmniRig (Rig1 o Rig2), che divide la porta della radio con altri programmi.</summary>
+        public static YaesuClient ViaOmniRig(int rigNumber, string keyPort, bool keyRts, Func<IAudioSource?>? openAudio) =>
+            new(() => OmniRigLink.Open(rigNumber),
+                string.IsNullOrWhiteSpace(keyPort) ? null : () => new SerialKeyLine(keyPort.Trim(), keyRts),
+                openAudio, $"OmniRig Rig{rigNumber}");
 
         internal YaesuClient(Func<ICatLink> openCat, Func<IKeyLine>? openKey, Func<IAudioSource?>? openAudio, string endpoint)
         {
@@ -150,6 +157,7 @@ namespace HfSunSdr.Yaesu
                     Status = Lang.T($"CAT {_endpoint}: apro la porta", $"CAT {_endpoint}: opening the port");
                     Changed();
                     var link = _openCat();
+                    _hint = link.NoReplyHint;
                     link.Received += OnData;
                     _link = link;
                     Connected = true;
@@ -164,7 +172,10 @@ namespace HfSunSdr.Yaesu
                     {
                         await Task.Delay(PollMs, ct);
                         if (Environment.TickCount64 - Interlocked.Read(ref _lastReplyTicks) > ReplyTimeout.TotalMilliseconds)
-                            throw new IOException(Lang.T("la radio non risponde (controlla porta e «CAT RATE»)", "the radio does not answer (check the port and \"CAT RATE\")"));
+                        {
+                            try { _hint = link.NoReplyHint; } catch { }
+                            throw new IOException(Lang.T($"la radio non risponde ({_hint})", $"the radio does not answer ({_hint})"));
+                        }
                         // frequenza, modo e TX a ogni giro; il resto ogni secondo
                         Send(++n % 5 == 0 ? "FA;MD0;TX;FB;ST;KS;KP;XT;" : "FA;MD0;TX;");
                         if (n % 25 == 0 && Device.Length == 0) Send("ID;");

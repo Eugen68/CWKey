@@ -14,6 +14,8 @@ namespace HfSunSdr.Yaesu
         /// <summary>Testo ricevuto dalla radio, a pezzi come arriva.</summary>
         event Action<string>? Received;
         void Write(string command);
+        /// <summary>Cosa controllare quando la radio non risponde.</summary>
+        string NoReplyHint => Lang.T("controlla porta e «CAT RATE»", "check the port and \"CAT RATE\"");
     }
 
     /// <summary>Linea che manipola il CW (DTR o RTS di una porta seriale).</summary>

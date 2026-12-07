@@ -21,6 +21,7 @@ Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **Ex
 ### Yaesu FTDX10 (CAT sul cavo USB)
 
 - Un solo cavo USB tra radio e PC: il FTDX10 si presenta come due porte COM (CP2105: **Enhanced** e **Standard**) e una scheda audio **USB Audio CODEC**. In ⚙ › Radio scegli «Yaesu FTDX10», la porta CAT (Enhanced) e la stessa velocità del menu della radio **CAT RATE**.
+- **OmniRig** (Windows): in ⚙ › Radio › CAT scegli «OmniRig Rig1» o «Rig2» invece della porta COM. OmniRig tiene la porta della radio e la divide con CW Skimmer, SDRuno, il log e CWKey (FTDX10 → OmniRig → CW Skimmer / SDRuno / CWKey). Frequenza, modo, split, TX e pitch arrivano dalle proprietà di OmniRig; velocità e memoria del keyer e XIT passano alla radio con i comandi CAT di OmniRig (SendCustomCommand). La manipolazione DTR/RTS resta sulla porta Standard, che OmniRig non usa.
 - Frequenza, modo (CW-U/CW-L), split, TX, velocità del keyer (KS) e pitch CW (KP) si leggono dalla radio ogni 200 ms; il clic sulla cascata e l'XIT/split muovono VFO A e VFO B.
 - Audio per il decodificatore dalla scheda USB della radio (PortAudio, Windows, Linux e macOS); si può scegliere un'altra scheda in ⚙.
 - Trasmissione CW a scelta: **keyer della radio** via CAT (il testo va nella memoria del keyer a pezzi di 50 caratteri e parte con KY; il break-in della radio va acceso) oppure **DTR/RTS** della porta Standard (sulla radio PC KEYING su DTR o RTS): CWKey fa il tempo dei segni, passa in TX via CAT e rispetta il ritardo PTT → CW.
