@@ -534,7 +534,7 @@ namespace HfSunSdr.App
             var tciHead = Head(Lang.T("Collegamento TCI (ExpertSDR3 › Opzioni › TCI)", "TCI connection (ExpertSDR3 › Options › TCI)", "Conexión TCI (ExpertSDR3 › Opciones › TCI)", "Connexion TCI (ExpertSDR3 › Options › TCI)", "Подключение TCI (ExpertSDR3 › Options › TCI)", "TCI-Verbindung (ExpertSDR3 › Options › TCI)"));
             var host = Add(Lang.T("Indirizzo", "Address", "Dirección", "Adresse", "Адрес", "Adresse"), new TextBox { Text = s.TciHost });
             var port = Add(Lang.T("Porta", "Port", "Puerto", "Port", "Порт", "Port"), Num(s.TciPort, 1, 65535, 1));
-            var rx = Add(Lang.T("Ricevitore (TRX)", "Receiver (TRX)", "Receptor (TRX)", "Récepteur (TRX)", "Приёмник (TRX)", "Empfänger (TRX)"), Num(s.Receiver, 0, 3, 1));
+            var rx = Add(Lang.T("Ricevitore (TRX)", "Receiver (TRX)", "Receptor (TRX)", "Récepteur (TRX)", "Приёмник (TRX)", "Empfänger (TRX)"), Num(s.Receiver + 1, 1, 4, 1));   // come ExpertSDR: TRX 1 e 2 (in TCI sono 0 e 1)
 
             var flexHead = Head(Lang.T("Collegamento SmartSDR (FlexRadio)", "SmartSDR connection (FlexRadio)", "Conexión SmartSDR (FlexRadio)", "Connexion SmartSDR (FlexRadio)", "Подключение SmartSDR (FlexRadio)", "SmartSDR-Verbindung (FlexRadio)"));
             var flexHost = Add(Lang.T("Indirizzo della radio", "Radio address", "Dirección de la radio", "Adresse de la radio", "Адрес трансивера", "Adresse des Funkgeräts"), new TextBox { Text = s.FlexHost, Watermark = Lang.T("vuoto = la trovo in rete", "empty = find it on the network", "vacío = buscarla en la red", "vide = la chercher sur le réseau", "пусто = найти в сети", "leer = im Netzwerk suchen") });
@@ -843,7 +843,7 @@ namespace HfSunSdr.App
                 s.Radio = AppSettings.RadioKeys[Math.Max(0, radio.SelectedIndex)];
                 s.TciHost = (host.Text ?? "127.0.0.1").Trim();
                 s.TciPort = (int)(port.Value ?? 40001);
-                s.Receiver = (int)(rx.Value ?? 0);
+                s.Receiver = Math.Clamp((int)(rx.Value ?? 1) - 1, 0, 3);
                 s.FlexHost = (flexHost.Text ?? "").Trim();
                 s.FlexPort = (int)(flexPort.Value ?? 4992);
                 s.FlexSlice = Math.Max(0, slice.SelectedIndex);

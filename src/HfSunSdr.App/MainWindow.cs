@@ -236,7 +236,7 @@ namespace HfSunSdr.App
             _opacity.PointerWheelChanged += (_, e) => { StepOpacity(e.Delta.Y > 0 ? 0.05 : -0.05, wrap: false); e.Handled = true; };
             var credits = new Button { Content = "©", Padding = new Thickness(6, 1), FontSize = 12 };
             ToolTip.SetTip(credits, Lang.T("Credits: autori, licenza e controllo degli aggiornamenti", "Credits: authors, license and update check", "Créditos: autores, licencia y búsqueda de actualizaciones", "Crédits : auteurs, licence et recherche de mises à jour", "О программе: авторы, лицензия и проверка обновлений", "Credits: Autoren, Lizenz und Update-Suche"));
-            credits.Click += async (_, _) => await new CreditsWindow().ShowDialog(this);
+            credits.Click += async (_, _) => await new CreditsWindow { Topmost = Topmost }.ShowDialog(this);
             // versione nuova su GitHub: tasto verde che porta al file da scaricare
             _update = new Button { IsVisible = false, Padding = new Thickness(6, 1), FontSize = 11, Background = new SolidColorBrush(Color.FromRgb(40, 110, 60)) };
             _update.Click += (_, _) => { if (_updateInfo != null) CreditsWindow.Open(this, _updateInfo.PageUrl); };
@@ -248,7 +248,7 @@ namespace HfSunSdr.App
                 var oldCat = (_s.CatActive, _s.CatPort, _s.CatBaud, _s.CatId, _s.CatAutoSend);
                 string oldScp = _s.ScpPath, oldLang = _s.Language, oldLog = LogFilePath();
                 int oldIq = _s.IqRate;
-                var sw = new SettingsWindow(_s) { LivePreview = ApplyLook };
+                var sw = new SettingsWindow(_s) { LivePreview = ApplyLook, Topmost = Topmost };
                 bool ok = await sw.ShowDialog<bool>(this);
                 if (sw.ShowAfter == "firstrun") { await ShowFirstRunAsync(); return; }
                 if (sw.ShowAfter == "support") { await ShowSupportAsync(); return; }
@@ -324,7 +324,7 @@ namespace HfSunSdr.App
             ToolTip.SetTip(_hunt, Lang.T("DX Alert: clic e scrivi il nominativo del DX che cerchi. Il tasto diventa giallo; quando lo skimmer lo decodifica, in qualunque punto del panorama, il tasto e il suo nominativo nella colonna lampeggiano. Con Pile Up acceso la riga sotto la striscia segue lui", "DX Alert: click and type the callsign of the DX you are looking for. The button turns yellow; when the skimmer decodes it anywhere in the panorama, the button and its callsign in the column blink. With Pile Up on, the line below the strip follows it", "DX Alert: haz clic y escribe el indicativo del DX que buscas. El botón se pone amarillo; cuando el skimmer lo decodifica en cualquier punto del panorama, el botón y su indicativo en la columna parpadean. Con Pile Up activado, la línea bajo la franja lo sigue", "DX Alert : cliquez et tapez l'indicatif du DX que vous cherchez. Le bouton devient jaune ; quand le skimmer le décode n'importe où dans le panorama, le bouton et son indicatif dans la colonne clignotent. Avec Pile Up activé, la ligne sous la bande le suit", "DX Alert: щёлкните и введите позывной нужного DX. Кнопка станет жёлтой; когда скиммер декодирует его в любом месте панорамы, кнопка и его позывной в колонке мигают. При включённом Pile Up строка под полосой следит за ним", "DX Alert: klicken und das Rufzeichen des gesuchten DX eingeben. Die Taste wird gelb; wenn der Skimmer es irgendwo im Panorama dekodiert, blinken die Taste und sein Rufzeichen in der Spalte. Mit Pile Up an folgt ihm die Zeile unter dem Streifen"));
             _hunt.Click += async (_, _) =>
             {
-                var hw = new HuntWindow(_dx);
+                var hw = new HuntWindow(_dx) { Topmost = Topmost };
                 if (!await hw.ShowDialog<bool>(this)) return;
                 _dx = hw.Call; _dxSeen = default; _dxHz = 0;
                 UpdateHuntLook(); Update599Info(); UpdateSkimmer();
@@ -991,7 +991,7 @@ namespace HfSunSdr.App
             if (q.StartUtc > q.EndUtc || (q.EndUtc - q.StartUtc).TotalHours > 6) q.StartUtc = q.EndUtc;
             if (quiet && q.Call.Length == 0) { Flash(Lang.T("Scrivi prima il nominativo", "Type the callsign first", "Escribe primero el indicativo", "Tapez d'abord l'indicatif", "Сначала введите позывной", "Zuerst das Rufzeichen eingeben"), 4); return; }
             if (_s.ContestMode) q.SerialSent = _s.Nr.ToString("D3", CultureInfo.InvariantCulture);
-            if (!quiet && !await new QsoWindow(q).ShowDialog<bool>(this)) return;
+            if (!quiet && !await new QsoWindow(q) { Topmost = Topmost }.ShowDialog<bool>(this)) return;
             string rec = HfSunSdr.Logging.Adif.Record(q);
             string file = string.IsNullOrWhiteSpace(_s.LogFile)
                 ? DefaultLogFile()

@@ -33,6 +33,8 @@ namespace HfSunSdr.App
     {
         public override void Initialize()
         {
+            // nome nella barra dei menu del Mac (senza: «Avalonia Application»)
+            Name = HfSunSdr.Brand.Name;
             Styles.Add(new FluentTheme());
             RequestedThemeVariant = ThemeVariant.Dark;
         }
