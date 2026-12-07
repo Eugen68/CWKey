@@ -208,7 +208,18 @@ namespace HfSunSdr.App
             if (t is HfSunSdr.Yaesu.YaesuClient yc)
             {
                 string iqName = Settings.YaesuIqDevice;
-                if (!string.IsNullOrWhiteSpace(iqName)) yc.UseSdr(rate => SoundCard.OpenIq(iqName, rate), Settings.YaesuSdrCenterHz, Settings.YaesuSdrCalHz);
+                if (Settings.IqFromSdrPlay)
+                {
+                    var opt = new HfSunSdr.Sdr.RspOptions { Lna = Settings.RspLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch };
+                    yc.UseSdr(rate =>
+                    {
+                        var rsp = new HfSunSdr.Sdr.RspIqSource(rate, 14_040_000, opt);
+                        rsp.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
+                        LogToFile(rsp.Describe());
+                        return rsp;
+                    }, 0, 0);
+                }
+                else if (!string.IsNullOrWhiteSpace(iqName)) yc.UseSdr(rate => SoundCard.OpenIq(iqName, rate), Settings.YaesuSdrCenterHz, Settings.YaesuSdrCalHz);
                 if (SkimmerOn) _ = yc.StartIqAsync(Settings.IqRate);
             }
             t.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };

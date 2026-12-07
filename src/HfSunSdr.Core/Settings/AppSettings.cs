@@ -55,6 +55,18 @@ namespace HfSunSdr.Settings
         public long YaesuSdrCenterHz { get; set; }
         /// <summary>Yaesu: correzione della frequenza dell'SDR in Hz.</summary>
         public int YaesuSdrCalHz { get; set; }
+        /// <summary>Valore di <see cref="YaesuIqDevice"/> per un ricevitore SDRplay aperto direttamente con la SDRplay API.</summary>
+        public const string SdrPlayDevice = "SDRplay";
+        public bool IqFromSdrPlay => string.Equals(YaesuIqDevice, SdrPlayDevice, StringComparison.OrdinalIgnoreCase);
+        /// <summary>SDRplay: stato LNA (0 = guadagno massimo).</summary>
+        public int RspLna { get; set; } = 3;
+        /// <summary>SDRplay: riduzione di guadagno IF in dB (20…59).</summary>
+        public int RspGainReduction { get; set; } = 40;
+        public bool RspAgc { get; set; }
+        /// <summary>SDRplay: correzione del quarzo in ppm.</summary>
+        public double RspPpm { get; set; }
+        /// <summary>SDRplay: notch per AM/FM broadcast.</summary>
+        public bool RspNotch { get; set; }
 
         public double PitchHz { get; set; } = 600;
         public double FilterHz { get; set; } = 100;

@@ -557,5 +557,83 @@ namespace HfSunSdr.Tests
             }
             finally { System.IO.Directory.Delete(dir, true); }
         }
+
+        // ---------------------------------------------------------------- SDRplay accordato dal programma
+
+        private sealed class FakeRsp : ITunableIqSource
+        {
+            public event Action<float[], int, int>? Iq;
+            public string Name => "SDRplay RSP1A TEST";
+            public long CenterHz { get; private set; }
+            public int SampleRate { get; init; } = 96000;
+            public readonly List<long> Tuned = new();
+            public bool Running;
+            public void Tune(long hz) { lock (Tuned) Tuned.Add(hz); CenterHz = hz; }
+            public void Start() => Running = true;
+            public void Stop() => Running = false;
+            public void Dispose() { }
+            public void Push() => Iq?.Invoke(new float[128], 64, SampleRate);
+        }
+
+        [Fact]
+        public void Centro_segue_la_radio_solo_quando_serve()
+        {
+            // dentro l'80 % centrale non si muove
+            Assert.Equal(14_064_000, YaesuClient.FollowCenter(14_064_000, 14_030_000, 96000));
+            // fuori: VFO un quarto di banda sotto il centro, al kHz
+            Assert.Equal(14_049_000, YaesuClient.FollowCenter(14_064_000, 14_025_000, 96000));
+            Assert.Equal(7_036_000, YaesuClient.FollowCenter(0, 7_012_000, 96000));
+            Assert.Equal(7_060_000, YaesuClient.FollowCenter(0, 7_012_000, 192000));
+            Assert.Equal(0, YaesuClient.FollowCenter(0, 0, 96000));
+        }
+
+        [Fact]
+        public void SDRplay_accordato_sulla_frequenza_della_radio()
+        {
+            var radio = new FakeFtdx10 { FA = 7_012_000 };
+            using var c = Connect(radio);
+            var rsp = new FakeRsp();
+            c.UseSdr(_ => rsp, 0, 0);
+            long center = 0;
+            c.IqData += (_, _, _, ctr) => center = ctr;
+            c.StartIqAsync(96000).Wait();
+            Assert.True(rsp.Running);
+            Assert.Equal(7_036_000, rsp.CenterHz);
+            rsp.Push();
+            Assert.Equal(7_036_000, center);
+
+            // manopola nella banda: l'SDR resta dov'è (lo skimmer non perde l'elenco)
+            radio.FA = 7_030_000;
+            Wait(() => c.FreqA == 7_030_000);
+            Assert.Equal(7_036_000, rsp.CenterHz);
+
+            // cambio di banda sulla radio: l'SDR la segue da solo
+            radio.FA = 14_025_000;
+            Wait(() => rsp.CenterHz == 14_049_000);
+            rsp.Push();
+            Assert.Equal(14_049_000, center);
+            lock (rsp.Tuned) Assert.Equal(2, rsp.Tuned.Count);
+        }
+
+        [Fact]
+        public void Mezza_banda_lascia_passare_e_taglia()
+        {
+            static double OutDb(double fHz)
+            {
+                const int rate = 96000, n = 9600;
+                var x = new float[2 * n];
+                for (int i = 0; i < n; i++) { double ph = 2 * Math.PI * fHz * i / rate; x[2 * i] = (float)Math.Cos(ph); x[2 * i + 1] = (float)Math.Sin(ph); }
+                var d = new HfSunSdr.Sdr.HalfbandDecimator();
+                int m = d.Process(x, n);
+                Assert.Equal(n / 2, m);
+                double p = 0; int k = 0;
+                for (int i = m / 2; i < m; i++, k++) p += x[2 * i] * x[2 * i] + x[2 * i + 1] * x[2 * i + 1];
+                return 10 * Math.Log10(p / k);
+            }
+            Assert.InRange(OutDb(5000), -0.5, 0.5);      // in banda (±24 kHz a 48 kHz)
+            Assert.InRange(OutDb(-15000), -0.5, 0.5);
+            Assert.True(OutDb(38000) < -40);             // fuori: si ripiegherebbe a -10 kHz
+            Assert.True(OutDb(-40000) < -40);
+        }
     }
 }

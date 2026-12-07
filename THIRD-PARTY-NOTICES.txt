@@ -36,3 +36,6 @@ SunKey (HF-Sun-SDR) — componenti e codice di terzi
    licenza in stile MIT. Legge l'audio della scheda USB della radio (Yaesu FTDX10).
    Il collegamento per .NET è PortAudioSharp2 (https://github.com/csukuangfj/PortAudioSharp2, codice preso da
    PortAudioSharp di Bassoon, https://gitlab.com/define-private-public/Bassoon), con le librerie native incluse.
+
+10. SDRplay API 3.x — https://www.sdrplay.com — Copyright SDRplay Ltd, licenza propria (gratuita).
+    Non è inclusa: CWKey la carica solo se è installata sul PC, per ricevere l'IQ di un ricevitore SDRplay.

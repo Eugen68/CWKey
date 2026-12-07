@@ -137,14 +137,39 @@ namespace HfSunSdr.Yaesu
             _openIq = openIq; SdrCenterHz = Math.Max(0, centerHz); SdrCalHz = calHz;
         }
 
-        /// <summary>Centro dell'IQ: fisso o il VFO A, più la correzione (0 se non ancora noto).</summary>
+        /// <summary>
+        /// Centro dell'IQ più la correzione (0 se non ancora noto): quello del ricevitore se lo accorda il programma
+        /// (SDRplay), altrimenti quello fisso scritto nelle impostazioni o il VFO A.
+        /// </summary>
         public long IqCenterHz
         {
             get
             {
-                long c = SdrCenterHz > 0 ? SdrCenterHz : FreqA;
+                long c = _iq is ITunableIqSource t ? t.CenterHz : SdrCenterHz > 0 ? SdrCenterHz : FreqA;
                 return c > 0 ? c + SdrCalHz : 0;
             }
+        }
+
+        /// <summary>
+        /// Centro per un SDR accordato dal programma: resta fermo finché il VFO A sta nel 80 % centrale della banda
+        /// (lo skimmer non perde l'elenco a ogni giro di manopola); quando ne esce, il VFO va a un quarto di banda sotto
+        /// il centro, lontano dalla riga del continuo, arrotondato al kHz.
+        /// </summary>
+        public static long FollowCenter(long current, long vfo, int rate)
+        {
+            if (vfo <= 0) return current;
+            if (current > 0 && Math.Abs(vfo - current) <= rate * 0.4) return current;
+            return (long)Math.Round((vfo + rate / 4.0) / 1000.0) * 1000;
+        }
+
+        /// <summary>Riaccorda l'SDR se il VFO A è uscito dalla sua banda.</summary>
+        private void FollowRadio()
+        {
+            if (_iq is not ITunableIqSource t || FreqA <= 0) return;
+            long c = FollowCenter(t.CenterHz, FreqA, t.SampleRate);
+            if (c == t.CenterHz) return;
+            try { t.Tune(c); }
+            catch (Exception ex) { Write($"SDR: {ex.Message}"); }
         }
 
         // ================================================================ collegamento
@@ -307,7 +332,9 @@ namespace HfSunSdr.Yaesu
                         Write(Status);
                     }
                     if (fa == FreqA && !firstReady) return false;
-                    FreqA = fa; return true;
+                    FreqA = fa;
+                    FollowRadio();
+                    return true;
                 case "FB":
                     if (!long.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out long fb) || fb == FreqB) return false;
                     FreqB = fb; return true;
@@ -357,6 +384,7 @@ namespace HfSunSdr.Yaesu
             if (!Connected || hz <= 0) return Task.FromResult(false);
             FreqA = hz;
             Send(YaesuCat.SetFreq('A', hz));
+            FollowRadio();
             return Task.FromResult(true);
         }
 
@@ -457,6 +485,14 @@ namespace HfSunSdr.Yaesu
                 var q = _openIq(_iqRate > 0 ? _iqRate : 96000);
                 if (q == null) { Write(Lang.T("Scheda IQ dell'SDR non trovata", "SDR IQ sound card not found")); return; }
                 q.Iq += OnIqSamples;
+                if (q is ITunableIqSource tq)
+                {
+                    if (FreqA > 0) tq.Tune(FollowCenter(0, FreqA, tq.SampleRate));
+                    q.Start();
+                    _iq = q;
+                    Write(Lang.T($"IQ da {q.Name}, accordato da {Brand.Name} sulla frequenza della radio", $"IQ from {q.Name}, tuned by {Brand.Name} to follow the radio"));
+                    return;
+                }
                 q.Start();
                 _iq = q;
                 Write(Lang.T($"IQ dell'SDR da «{q.Name}», centro {(SdrCenterHz > 0 ? (SdrCenterHz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " kHz" : "= VFO A")}",
@@ -480,7 +516,7 @@ namespace HfSunSdr.Yaesu
             long center = IqCenterHz;
             if (center <= 0) return;
             // il VFO A fuori dalla banda dell'SDR (cambio di banda sulla radio ma non sull'SDR): lo si dice una volta
-            bool outside = SdrCenterHz > 0 && FreqA > 0 && Math.Abs(FreqA - center) > rate / 2;
+            bool outside = _iq is not ITunableIqSource && SdrCenterHz > 0 && FreqA > 0 && Math.Abs(FreqA - center) > rate / 2;
             if (outside && !_outsideNoted)
                 Write(Lang.T($"Il VFO A è fuori dalla banda dell'SDR (centro {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): cambia il centro in ⚙",
                              $"VFO A is outside the SDR band (centre {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): change the centre in ⚙"));
