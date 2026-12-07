@@ -23,13 +23,19 @@ namespace HfSunSdr.Yaesu
     /// <item>CW con il keyer della radio (memoria KM1 e KY1) oppure con DTR/RTS della «Standard COM Port»,
     /// con il tempo dei segni fatto qui.</item>
     /// </list>
-    /// Il FTDX10 non manda IQ al PC: lo skimmer su tutta la banda non c'è.
+    /// Il FTDX10 non manda IQ al PC: per lo skimmer su tutta la banda serve un SDR sul tap RF, con l'IQ stereo su una
+    /// scheda audio (<see cref="IIqSource"/>, di solito un cavo audio virtuale) e la sua frequenza centrale
+    /// (fissa, oppure quella del VFO A se il programma dell'SDR resta centrato sulla radio).
     /// </summary>
     public sealed class YaesuClient : IRadio
     {
         private readonly Func<ICatLink> _openCat;
         private readonly Func<IKeyLine>? _openKey;
         private readonly Func<IAudioSource?>? _openAudio;
+        private Func<int, IIqSource?>? _openIq;
+        private IIqSource? _iq;
+        private int _iqRate;
+        private volatile bool _iqWanted;
         private readonly string _endpoint;
         private readonly CancellationTokenSource _cts = new();
         private readonly StringBuilder _rxBuf = new();
@@ -73,7 +79,7 @@ namespace HfSunSdr.Yaesu
         public event Action<string>? Log;
         public event Action? StateChanged;
         public event Action<float[], int, int>? RxAudio;
-        public event Action<float[], int, int, long>? IqData { add { } remove { } }
+        public event Action<float[], int, int, long>? IqData;
         public event Action<string>? CwMonitor;
         public event Action? CwQueueEmpty;
 
@@ -105,6 +111,31 @@ namespace HfSunSdr.Yaesu
 
         private bool _lower;
 
+        // ================================================================ SDR sul tap RF
+
+        /// <summary>Frequenza centrale dell'SDR in Hz; 0 = la stessa del VFO A (programma dell'SDR centrato sulla radio).</summary>
+        public long SdrCenterHz { get; set; }
+        /// <summary>Correzione in Hz da sommare al centro (errore del quarzo dell'SDR).</summary>
+        public int SdrCalHz { get; set; }
+        /// <summary>Nome della scheda IQ aperta (vuoto se nessuna).</summary>
+        public string IqName => _iq?.Name ?? "";
+
+        /// <summary>Come aprire la scheda IQ dell'SDR alla frequenza chiesta (null = nessun SDR).</summary>
+        public void UseSdr(Func<int, IIqSource?>? openIq, long centerHz, int calHz)
+        {
+            _openIq = openIq; SdrCenterHz = Math.Max(0, centerHz); SdrCalHz = calHz;
+        }
+
+        /// <summary>Centro dell'IQ: fisso o il VFO A, più la correzione (0 se non ancora noto).</summary>
+        public long IqCenterHz
+        {
+            get
+            {
+                long c = SdrCenterHz > 0 ? SdrCenterHz : FreqA;
+                return c > 0 ? c + SdrCalHz : 0;
+            }
+        }
+
         // ================================================================ collegamento
 
         public void Start() => _loop ??= Task.Run(LoopAsync);
@@ -127,6 +158,7 @@ namespace HfSunSdr.Yaesu
                     Send("AI0;ID;FA;FB;MD0;TX;ST;KS;KP;XT;");
                     OpenKeyLine();
                     OpenAudio();
+                    if (_iqWanted) OpenIq();
                     int n = 0;
                     while (!ct.IsCancellationRequested)
                     {
@@ -200,6 +232,7 @@ namespace HfSunSdr.Yaesu
             try { k?.Dispose(); } catch { }
             var a = _audio; _audio = null;
             if (a != null) { a.Samples -= OnAudio; try { a.Stop(); a.Dispose(); } catch { } }
+            CloseIq();
             lock (_rxLock) _rxBuf.Clear();
             if (wasReady) Status = Lang.T("CAT non collegato", "CAT not connected");
             Changed();
@@ -384,10 +417,61 @@ namespace HfSunSdr.Yaesu
         private bool _iqNoted;
         public Task StartIqAsync(int rate)
         {
-            if (!_iqNoted) { _iqNoted = true; Write(Lang.T("Il FTDX10 non manda IQ al PC: lo skimmer su tutta la banda non è disponibile", "The FTDX10 sends no IQ to the PC: the full-band skimmer is not available")); }
+            if (_openIq == null)
+            {
+                if (!_iqNoted) { _iqNoted = true; Write(Lang.T("Il FTDX10 non manda IQ al PC: per lo skimmer scegli in ⚙ la scheda IQ dell'SDR sul tap RF", "The FTDX10 sends no IQ to the PC: for the skimmer choose the IQ sound card of the SDR on the RF tap in ⚙")); }
+                return Task.CompletedTask;
+            }
+            _iqWanted = true;
+            if (_iq == null || rate != _iqRate) { _iqRate = rate; if (Connected) { CloseIq(); OpenIq(); } }
             return Task.CompletedTask;
         }
-        public Task<bool> StopIqAsync() => Task.FromResult(true);
+
+        public Task<bool> StopIqAsync()
+        {
+            _iqWanted = false;
+            CloseIq();
+            return Task.FromResult(true);
+        }
+
+        private void OpenIq()
+        {
+            if (_openIq == null || _iq != null) return;
+            try
+            {
+                var q = _openIq(_iqRate > 0 ? _iqRate : 96000);
+                if (q == null) { Write(Lang.T("Scheda IQ dell'SDR non trovata", "SDR IQ sound card not found")); return; }
+                q.Iq += OnIqSamples;
+                q.Start();
+                _iq = q;
+                Write(Lang.T($"IQ dell'SDR da «{q.Name}», centro {(SdrCenterHz > 0 ? (SdrCenterHz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " kHz" : "= VFO A")}",
+                             $"SDR IQ from \"{q.Name}\", centre {(SdrCenterHz > 0 ? (SdrCenterHz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " kHz" : "= VFO A")}"));
+            }
+            catch (Exception ex) { Write(Lang.T($"Scheda IQ non aperta: {ex.Message}", $"IQ sound card not opened: {ex.Message}")); }
+        }
+
+        private void CloseIq()
+        {
+            var q = _iq; _iq = null;
+            if (q == null) return;
+            q.Iq -= OnIqSamples;
+            try { q.Stop(); q.Dispose(); } catch { }
+        }
+
+        private bool _outsideNoted;
+
+        private void OnIqSamples(float[] iq, int pairs, int rate)
+        {
+            long center = IqCenterHz;
+            if (center <= 0) return;
+            // il VFO A fuori dalla banda dell'SDR (cambio di banda sulla radio ma non sull'SDR): lo si dice una volta
+            bool outside = SdrCenterHz > 0 && FreqA > 0 && Math.Abs(FreqA - center) > rate / 2;
+            if (outside && !_outsideNoted)
+                Write(Lang.T($"Il VFO A è fuori dalla banda dell'SDR (centro {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): cambia il centro in ⚙",
+                             $"VFO A is outside the SDR band (centre {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): change the centre in ⚙"));
+            _outsideNoted = outside;
+            try { IqData?.Invoke(iq, pairs, rate, center); } catch { }
+        }
 
         // ================================================================ CW
 

@@ -4,7 +4,7 @@
 
 # HF-Sun-SDR · CWKey
 
-*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI, for FlexRadio 6000/8000 series via the SmartSDR API and for the Yaesu FTDX10 via USB CAT (decoder and keyer; no skimmer, the radio sends no IQ), for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
+*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI, for FlexRadio 6000/8000 series via the SmartSDR API and for the Yaesu FTDX10 via USB CAT (decoder and keyer; skimmer with an SDR on the RF tap sending IQ through a virtual audio cable), for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
 
 Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **ExpertSDR3**), collegato alla radio con il **TCI**, e per i **FlexRadio serie 6000 e 8000** (FLEX-6400/6500/6600/6700, FLEX-8400/8600, Aurora) con l'**API di SmartSDR** v3/v4: niente cavi audio, niente schede virtuali. La radio si sceglie in ⚙ › Radio. Prima si chiamava **SunKey**. Scritto in C# con .NET 8 e Avalonia, per Windows, Linux e macOS.
 
@@ -24,7 +24,8 @@ Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **Ex
 - Frequenza, modo (CW-U/CW-L), split, TX, velocità del keyer (KS) e pitch CW (KP) si leggono dalla radio ogni 200 ms; il clic sulla cascata e l'XIT/split muovono VFO A e VFO B.
 - Audio per il decodificatore dalla scheda USB della radio (PortAudio, Windows, Linux e macOS); si può scegliere un'altra scheda in ⚙.
 - Trasmissione CW a scelta: **keyer della radio** via CAT (il testo va nella memoria del keyer a pezzi di 50 caratteri e parte con KY; il break-in della radio va acceso) oppure **DTR/RTS** della porta Standard (sulla radio PC KEYING su DTR o RTS): CWKey fa il tempo dei segni, passa in TX via CAT e rispetta il ritardo PTT → CW.
-- Il FTDX10 non manda IQ al PC: lo **skimmer su tutta la banda non è disponibile**, e non ci sono spot sul panorama.
+- **Skimmer con un SDR sul tap RF**: il FTDX10 non manda IQ al PC, ma se un SDR è collegato al tap RF della radio, il suo programma (HDSDR, SDR Console, SDR#…) manda l'IQ stereo in un cavo audio virtuale (VAC, VB-Cable) come per CW Skimmer. In ⚙ › Radio scegli quella scheda in «IQ dell'SDR» e scrivi il **centro dell'SDR** (il LO, per esempio 14040 kHz; 0 = uguale al VFO A se il programma dell'SDR resta centrato sulla radio) e un'eventuale correzione in Hz. Larghezza 48/96/192 kHz e «Spettro rovesciato» sono quelli dello skimmer. Se cambi banda sulla radio ma non sull'SDR, CWKey lo segnala.
+- Non ci sono spot sul panorama della radio.
 - Funziona con lo stesso CAT anche su FTDX101D/MP e FT-710 (non provato). *Da provare sulla radio: i comandi KM/KY del keyer.*
 
 <p>

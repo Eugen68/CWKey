@@ -298,9 +298,21 @@ namespace HfSunSdr.App
             var yAudio = Add(Lang.T("Audio della radio", "Radio audio"), new ComboBox { ItemsSource = audioNames, SelectedIndex = string.IsNullOrWhiteSpace(s.YaesuAudio) ? 0 : audioNames.IndexOf(s.YaesuAudio) });
             ToolTip.SetTip(yAudio, Lang.T("La scheda audio USB del FTDX10 per il decodificatore. Il ricevitore va in CW con il filtro stretto", "The FTDX10 USB sound card for the decoder. The receiver should be in CW with a narrow filter"));
 
+            var iqNames = SoundCard.InputNames();
+            iqNames.Insert(0, Lang.T("Nessuno (niente skimmer)", "None (no skimmer)"));
+            if (!string.IsNullOrWhiteSpace(s.YaesuIqDevice) && !iqNames.Contains(s.YaesuIqDevice)) iqNames.Add(s.YaesuIqDevice);
+            var yIq = Add(Lang.T("IQ dell'SDR (tap RF)", "SDR IQ (RF tap)"), new ComboBox { ItemsSource = iqNames, SelectedIndex = string.IsNullOrWhiteSpace(s.YaesuIqDevice) ? 0 : iqNames.IndexOf(s.YaesuIqDevice) });
+            ToolTip.SetTip(yIq, Lang.T("Per lo skimmer: la scheda (di solito un cavo audio virtuale, VAC o VB-Cable) dove il programma dell'SDR sul tap RF manda l'IQ stereo, come per CW Skimmer. Sinistro = I, destro = Q; se le frequenze escono a specchio accendi «Spettro rovesciato» nelle impostazioni dello skimmer. La larghezza (48/96/192 kHz) è quella dello skimmer",
+                "For the skimmer: the sound card (usually a virtual audio cable, VAC or VB-Cable) where the program of the SDR on the RF tap sends stereo IQ, as for CW Skimmer. Left = I, right = Q; if frequencies come out mirrored turn on \"Inverted spectrum\" in the skimmer settings. The width (48/96/192 kHz) is the skimmer one"));
+            var yCenter = Add(Lang.T("Centro dell'SDR (kHz)", "SDR centre (kHz)"), Num(s.YaesuSdrCenterHz / 1000.0, 0, 60000, 1, "0.000"));
+            ToolTip.SetTip(yCenter, Lang.T("La frequenza centrale (LO) impostata nel programma dell'SDR, per esempio 14040. 0 = la stessa del VFO A del FTDX10, se il programma dell'SDR resta centrato sulla radio",
+                "The centre frequency (LO) set in the SDR program, for example 14040. 0 = the same as the FTDX10 VFO A, if the SDR program stays centred on the radio"));
+            var yCal = Add(Lang.T("Correzione SDR (Hz)", "SDR correction (Hz)"), Num(s.YaesuSdrCalHz, -20000, 20000, 1));
+            ToolTip.SetTip(yCal, Lang.T("Se una stazione nota appare spostata nello skimmer, scrivi qui la differenza (frequenza vera − frequenza mostrata)", "If a known station appears shifted in the skimmer, enter the difference here (true frequency − shown frequency)"));
+
             var tciRows = new Control[] { tciHead, host, port, rx };
             var flexRows = new Control[] { flexHead, flexHost, flexPort, slice, dax };
-            var yaesuRows = new Control[] { yHead, yCat, yBaud, yKey, yLine, yAudio };
+            var yaesuRows = new Control[] { yHead, yCat, yBaud, yKey, yLine, yAudio, yIq, yCenter, yCal };
             void ShowRadio()
             {
                 int kind = radio.SelectedIndex;
@@ -308,7 +320,10 @@ namespace HfSunSdr.App
                 foreach (var c in flexRows) SetRowVisible(c, kind == 1);
                 foreach (var c in yaesuRows) SetRowVisible(c, kind == 2);
                 SetRowVisible(yLine, kind == 2 && yKey.SelectedIndex > 0);
+                SetRowVisible(yCenter, kind == 2 && yIq.SelectedIndex > 0);
+                SetRowVisible(yCal, kind == 2 && yIq.SelectedIndex > 0);
             }
+            yIq.SelectionChanged += (_, _) => ShowRadio();
             yKey.SelectionChanged += (_, _) => ShowRadio();
             radio.SelectionChanged += (_, _) => ShowRadio();
             ShowRadio();
@@ -449,6 +464,9 @@ namespace HfSunSdr.App
                 s.YaesuKeyPort = yKey.SelectedIndex > 0 ? yKey.SelectedItem as string ?? "" : "";
                 s.YaesuKeyRts = yLine.SelectedIndex == 1;
                 s.YaesuAudio = yAudio.SelectedIndex > 0 ? yAudio.SelectedItem as string ?? "" : "";
+                s.YaesuIqDevice = yIq.SelectedIndex > 0 ? yIq.SelectedItem as string ?? "" : "";
+                s.YaesuSdrCenterHz = (long)Math.Round((double)(yCenter.Value ?? 0) * 1000);
+                s.YaesuSdrCalHz = (int)(yCal.Value ?? 0);
                 s.TciHost = (host.Text ?? "127.0.0.1").Trim();
                 s.TciPort = (int)(port.Value ?? 40001);
                 s.Receiver = (int)(rx.Value ?? 0);

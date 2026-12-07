@@ -45,6 +45,12 @@ namespace HfSunSdr.Settings
         public bool YaesuKeyRts { get; set; }
         /// <summary>Yaesu: scheda audio della radio (vuoto = la prima «USB Audio CODEC»).</summary>
         public string YaesuAudio { get; set; } = "";
+        /// <summary>Yaesu: scheda stereo con l'IQ dell'SDR sul tap RF (vuoto = niente skimmer).</summary>
+        public string YaesuIqDevice { get; set; } = "";
+        /// <summary>Yaesu: frequenza centrale dell'SDR in Hz (0 = la stessa del VFO A della radio).</summary>
+        public long YaesuSdrCenterHz { get; set; }
+        /// <summary>Yaesu: correzione della frequenza dell'SDR in Hz.</summary>
+        public int YaesuSdrCalHz { get; set; }
 
         public double PitchHz { get; set; } = 600;
         public double FilterHz { get; set; } = 100;

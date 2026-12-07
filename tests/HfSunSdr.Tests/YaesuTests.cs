@@ -66,6 +66,20 @@ namespace HfSunSdr.Tests
             public void Dispose() { }
         }
 
+        /// <summary>Cavo audio virtuale finto con l'IQ dell'SDR.</summary>
+        private sealed class FakeIq : IIqSource
+        {
+            public event Action<float[], int, int>? Iq;
+            public string Name => "CABLE Output (VB-Audio)";
+            public int Rate;
+            public bool Running, Disposed;
+            public void Start() => Running = true;
+            public void Stop() => Running = false;
+            public void Dispose() => Disposed = true;
+            public void Push(int pairs) => Iq?.Invoke(new float[pairs * 2], pairs, Rate);
+            public void Push(float[] iq, int pairs) => Iq?.Invoke(iq, pairs, Rate);
+        }
+
         private static YaesuClient Connect(FakeFtdx10 radio, IKeyLine? key = null)
         {
             var c = new YaesuClient(() => radio, key == null ? null : () => key, null, "TEST") { PollMs = 20 };
@@ -266,6 +280,108 @@ namespace HfSunSdr.Tests
             Thread.Sleep(300);
             lock (key.Edges) Assert.False(key.Edges[^1].down);
             Assert.False(radio.Tx);
+        }
+
+        // ---------------------------------------------------------------- SDR sul tap RF
+
+        [Fact]
+        public void IQ_dell_SDR_con_centro_fisso()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 14_040_000, -150);
+            var got = new List<(int pairs, int rate, long center)>();
+            c.IqData += (_, n, r, ctr) => { lock (got) got.Add((n, r, ctr)); };
+            c.StartIqAsync(96000).Wait();
+            Assert.True(iq.Running);
+            Assert.Equal(96000, iq.Rate);
+            iq.Push(512);
+            lock (got) Assert.Equal((512, 96000, 14_039_850L), got.Single());
+            c.StopIqAsync().Wait();
+            Assert.True(iq.Disposed);
+        }
+
+        [Fact]
+        public void IQ_centro_uguale_al_VFO_A()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 0, 0);
+            long center = 0;
+            c.IqData += (_, _, _, ctr) => center = ctr;
+            c.StartIqAsync(48000).Wait();
+            iq.Push(64);
+            Assert.Equal(14_025_000, center);
+            radio.FA = 14_031_000;
+            Wait(() => c.FreqA == 14_031_000);
+            iq.Push(64);
+            Assert.Equal(14_031_000, center);
+        }
+
+        [Fact]
+        public void IQ_avvisa_se_la_radio_esce_dalla_banda_dell_SDR()
+        {
+            var radio = new FakeFtdx10 { FA = 7_020_000 };
+            var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20 };
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 14_040_000, 0);
+            using (c)
+            {
+                c.StartIqAsync(96000).Wait();   // prima del collegamento: si apre appena la radio risponde
+                c.Start();
+                Wait(() => c.Ready && iq.Running);
+                iq.Push(64);
+                iq.Push(64);
+                lock (log) Assert.Single(log, l => l.Contains("VFO A"));
+            }
+        }
+
+        [Fact]
+        public void Senza_SDR_niente_IQ()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            c.StartIqAsync(96000).Wait();
+            lock (log) Assert.Contains(log, l => l.Contains("IQ"));
+        }
+
+        [Fact]
+        public void Skimmer_dal_tap_RF_frequenza_giusta()
+        {
+            // stazione CW 1,2 kHz sopra il centro dell'SDR (14 040 kHz), con correzione di +50 Hz
+            const int rate = 48000;
+            var buf = new float[rate * 14 * 2];
+            new HfSunSdr.Morse.MorseSynth { SampleRate = rate, Wpm = 24, Amplitude = 0.1, Seed = 3, LeadInMs = 300 }
+                .AddToIq(buf, "VVV CQ DE YO3ABC YO3ABC K CQ DE YO3ABC K", 1200, 500);
+            HfSunSdr.Morse.MorseSynth.AddNoise(buf, rate, 0.1, 10);
+
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(r => { iq.Rate = r; return iq; }, 14_040_000, 50);
+            HfSunSdr.Dsp.Skimmer? sk = null;
+            c.IqData += (x, n, r, center) =>
+            {
+                sk ??= new HfSunSdr.Dsp.Skimmer(r) { CenterHz = center };
+                sk.Process(x.AsSpan(0, 2 * n), n);
+            };
+            c.StartIqAsync(rate).Wait();
+            var block = new float[960 * 2];
+            for (int i = 0; i + 960 <= buf.Length / 2; i += 960)
+            {
+                Array.Copy(buf, 2 * i, block, 0, block.Length);
+                iq.Push(block, 960);
+            }
+            Assert.NotNull(sk);
+            var best = sk!.Channels.Where(ch => ch.Text.Contains("YO3ABC")).OrderBy(ch => Math.Abs(ch.FrequencyHz - 14_041_250)).FirstOrDefault();
+            Assert.NotNull(best);
+            Assert.InRange(best!.FrequencyHz, 14_041_250 - 60, 14_041_250 + 60);
         }
     }
 }

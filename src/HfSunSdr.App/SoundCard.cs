@@ -14,7 +14,7 @@ namespace HfSunSdr.App
     /// Ingresso da una scheda audio del PC con PortAudio (Windows, Linux, macOS): per il FTDX10 il «USB Audio CODEC»
     /// della radio. Mono (canale sinistro se la scheda è stereo), 48 kHz se la scheda li accetta.
     /// </summary>
-    public sealed class SoundCard : IAudioSource
+    public sealed class SoundCard : IAudioSource, IIqSource
     {
         /// <summary>Nome con cui il FTDX10 (e le altre Yaesu recenti) si presenta al PC.</summary>
         public const string YaesuCodec = "USB Audio CODEC";
@@ -24,18 +24,22 @@ namespace HfSunSdr.App
 
         private readonly int _device;
         private readonly int _channels;
-        private readonly int _rate;
+        private int _rate;
+        /// <summary>Stereo come IQ (sinistro I, destro Q) invece che audio mono.</summary>
+        private readonly bool _iqMode;
         private PortAudioSharp.Stream? _stream;
         private float[] _mono = new float[4096];
         // il delegato deve restare vivo finché PortAudio lo chiama
         private readonly PortAudioSharp.Stream.Callback _callback;
 
         public event Action<float[], int, int>? Samples;
+        public event Action<float[], int, int>? Iq;
         public string Name { get; }
+        public int SampleRate => _rate;
 
-        private SoundCard(int device, string name, int channels, int rate)
+        private SoundCard(int device, string name, int channels, int rate, bool iqMode = false)
         {
-            _device = device; Name = name; _channels = channels; _rate = rate;
+            _device = device; Name = name; _channels = channels; _rate = rate; _iqMode = iqMode;
             _callback = OnAudio;
         }
 
@@ -81,11 +85,7 @@ namespace HfSunSdr.App
         public static SoundCard? Open(string wanted)
         {
             Init();
-            string key = string.IsNullOrWhiteSpace(wanted) ? YaesuCodec : wanted.Trim();
-            int found = -1;
-            // prima il nome uguale, poi quello che lo contiene
-            foreach (var (i, n) in Inputs()) if (string.Equals(n, key, StringComparison.OrdinalIgnoreCase)) { found = i; break; }
-            if (found < 0) foreach (var (i, n) in Inputs()) if (n.Contains(key, StringComparison.OrdinalIgnoreCase)) { found = i; break; }
+            int found = Find(string.IsNullOrWhiteSpace(wanted) ? YaesuCodec : wanted.Trim());
             if (found < 0) return null;
             var info = PortAudio.GetDeviceInfo(found);
             int ch = Math.Clamp(info.maxInputChannels, 1, 2);
@@ -98,6 +98,38 @@ namespace HfSunSdr.App
                 sc.OpenStream(info.defaultSampleRate, info.defaultLowInputLatency);
             }
             return sc;
+        }
+
+        /// <summary>Indice della scheda: prima il nome uguale, poi quello che lo contiene (-1 se non c'è).</summary>
+        private static int Find(string key)
+        {
+            var inputs = Inputs();
+            foreach (var (i, n) in inputs) if (string.Equals(n, key, StringComparison.OrdinalIgnoreCase)) return i;
+            foreach (var (i, n) in inputs) if (n.Contains(key, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// Apre una scheda stereo come IQ alla frequenza chiesta (48, 96 o 192 kHz); se la scheda non la accetta
+        /// prova le più basse. Null se la scheda non c'è o è vuoto il nome.
+        /// </summary>
+        public static SoundCard? OpenIq(string wanted, int rate)
+        {
+            if (string.IsNullOrWhiteSpace(wanted)) return null;
+            Init();
+            int found = Find(wanted.Trim());
+            if (found < 0) return null;
+            var info = PortAudio.GetDeviceInfo(found);
+            if (info.maxInputChannels < 2) throw new InvalidOperationException(Lang.T($"«{info.name}» non è stereo: per l'IQ servono due canali", $"\"{info.name}\" is not stereo: IQ needs two channels"));
+            Exception? last = null;
+            foreach (int r in new[] { rate, 192000, 96000, 48000 })
+            {
+                if (r > rate) continue;
+                var sc = new SoundCard(found, info.name, 2, r, iqMode: true);
+                try { sc.OpenStream(r, info.defaultHighInputLatency); return sc; }
+                catch (Exception ex) { last = ex; sc.Dispose(); }
+            }
+            throw last ?? new InvalidOperationException(info.name);
         }
 
         private void OpenStream(double rate, double latency)
@@ -121,6 +153,7 @@ namespace HfSunSdr.App
                 if (input == IntPtr.Zero || n <= 0) return StreamCallbackResult.Continue;
                 if (_mono.Length < n * _channels) _mono = new float[n * _channels * 2];
                 Marshal.Copy(input, _mono, 0, n * _channels);
+                if (_iqMode) { Iq?.Invoke(_mono, n, _rate); return StreamCallbackResult.Continue; }
                 if (_channels > 1)
                     for (int i = 0; i < n; i++) _mono[i] = _mono[i * _channels];   // canale sinistro
                 Samples?.Invoke(_mono, n, _rate);

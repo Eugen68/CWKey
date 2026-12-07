@@ -19,4 +19,17 @@ namespace HfSunSdr.Rig
         void Start();
         void Stop();
     }
+
+    /// <summary>
+    /// IQ da una scheda audio stereo (sinistro = I, destro = Q): per esempio un SDR sul tap RF della radio,
+    /// con il suo programma (HDSDR, SDR Console, SDR#) che manda l'IQ in un cavo audio virtuale.
+    /// </summary>
+    public interface IIqSource : IDisposable
+    {
+        /// <summary>Campioni I/Q alternati, coppie, frequenza di campionamento.</summary>
+        event Action<float[], int, int>? Iq;
+        string Name { get; }
+        void Start();
+        void Stop();
+    }
 }

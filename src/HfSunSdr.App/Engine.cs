@@ -203,6 +203,12 @@ namespace HfSunSdr.App
                 : Settings.IsFlex
                 ? new HfSunSdr.Flex.FlexClient(Settings.FlexHost, Settings.FlexPort, Settings.FlexSlice, Settings.DaxChannel) { IqWanted = SkimmerOn ? Settings.IqRate : 0 }
                 : new TciClient(Settings.TciHost, Settings.TciPort, Settings.Receiver) { AudioWanted = true, IqWanted = SkimmerOn ? Settings.IqRate : 0 };
+            if (t is HfSunSdr.Yaesu.YaesuClient yc)
+            {
+                string iqName = Settings.YaesuIqDevice;
+                if (!string.IsNullOrWhiteSpace(iqName)) yc.UseSdr(rate => SoundCard.OpenIq(iqName, rate), Settings.YaesuSdrCenterHz, Settings.YaesuSdrCalHz);
+                if (SkimmerOn) _ = yc.StartIqAsync(Settings.IqRate);
+            }
             t.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
             if (t is HfSunSdr.Flex.FlexClient fc) fc.Trace += LogToFile;
             t.RxAudio += (x, n, r) => Receiver.Process(x, n, r);
