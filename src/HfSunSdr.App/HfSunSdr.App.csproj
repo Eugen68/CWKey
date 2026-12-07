@@ -22,7 +22,10 @@
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- su macOS niente compressione: con il file unico compresso .NET si chiude a caso all'avvio sui Mac Apple Silicon
+         (AccessViolation, dotnet/runtime #123324 e #135669, più frequente con macOS 27); lo zip resta comunque compresso -->
+    <EnableCompressionInSingleFile Condition="!$(RuntimeIdentifier.StartsWith('osx'))">true</EnableCompressionInSingleFile>
+    <EnableCompressionInSingleFile Condition="$(RuntimeIdentifier.StartsWith('osx'))">false</EnableCompressionInSingleFile>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
 
