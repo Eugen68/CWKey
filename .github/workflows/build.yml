@@ -59,6 +59,8 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     needs: test
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -93,6 +95,17 @@ jobs:
           sh packaging/macos/build-app-linux.sh "$PWD/pub-arm64" "$VER" "$SIGN" "$PWD/CWKey-macOS-AppleSilicon.zip"
           sh packaging/macos/build-app-linux.sh "$PWD/pub-x64" "$VER" "$SIGN" "$PWD/CWKey-macOS-Intel.zip"
           ls -la *.zip
+      - name: Solo prova (ramo 7dps7k) - zip Mac nel ramo, cartella test/
+        if: github.ref == 'refs/heads/claude/project-thread-7dps7k'
+        run: |
+          mkdir -p test
+          cp CWKey-macOS-AppleSilicon.zip test/CWKey-macOS-AppleSilicon-prova.zip
+          cp CWKey-macOS-Intel.zip test/CWKey-macOS-Intel-prova.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add test/CWKey-macOS-*-prova.zip
+          git commit -m "Zip Mac di prova senza compressione [skip ci]"
+          git push origin HEAD:claude/project-thread-7dps7k
       - uses: actions/upload-artifact@v4
         with:
           name: CWKey-linux
