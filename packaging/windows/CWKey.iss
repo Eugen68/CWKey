@@ -1,4 +1,4 @@
-; Installer di CWKey per Windows (Inno Setup 6): sceglie la lingua (italiano o inglese) e la scrive per il programma.
+; Installer di CWKey-YO9VA (CWKey di IZ0JNY con Yaesu FTDX10) per Windows (Inno Setup 6): sceglie la lingua (italiano o inglese) e la scrive per il programma.
 ; iscc /DMyVersion=0.5.0 /DSrcDir=..\..\publish packaging\windows\CWKey.iss
 
 #ifndef MyVersion
@@ -9,22 +9,22 @@
 #endif
 
 [Setup]
-AppId={{6C1B8E2A-4D5F-4B7A-9E3C-5A2F7D1E8B40}
-AppName=CWKey
+AppId={{FA37342B-04E2-4C0B-8E10-1AF89621EDD3}
+AppName=CWKey-YO9VA
 AppVersion={#MyVersion}
-AppVerName=CWKey {#MyVersion}
-AppPublisher=IZ0JNY
-AppPublisherURL=https://github.com/IZ0JNY/CWKey
-AppSupportURL=https://github.com/IZ0JNY/CWKey/issues
-AppUpdatesURL=https://github.com/IZ0JNY/CWKey/releases
-DefaultDirName={autopf}\CWKey
-; CWKey è il nuovo nome di SunKey: stesso AppId, così l'installazione di SunKey viene aggiornata e tolta dall'elenco
+AppVerName=CWKey-YO9VA {#MyVersion}
+AppPublisher=YO9VA (CWKey: IZ0JNY)
+AppPublisherURL=https://github.com/Eugen68/CWKey
+AppSupportURL=https://github.com/Eugen68/CWKey/issues
+AppUpdatesURL=https://github.com/Eugen68/CWKey/releases
+DefaultDirName={autopf}\CWKey-YO9VA
+; AppId e cartella propri: si installa accanto al CWKey ufficiale senza toccarlo
 UsePreviousAppDir=no
-DefaultGroupName=CWKey
+DefaultGroupName=CWKey-YO9VA
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist-installer
-OutputBaseFilename=CWKey-Setup
+OutputBaseFilename=CWKey-YO9VA-Setup
 SetupIconFile=..\icon.ico
 UninstallDisplayIcon={app}\CWKey.exe
 Compression=lzma2/max
@@ -42,8 +42,8 @@ Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-it.LaunchApp=Avvia CWKey
-en.LaunchApp=Start CWKey
+it.LaunchApp=Avvia CWKey-YO9VA
+en.LaunchApp=Start CWKey-YO9VA
 it.DesktopIcon=Icona sul desktop
 en.DesktopIcon=Desktop icon
 it.Manual=Manuale di CWKey
@@ -68,22 +68,13 @@ Source: "..\..\docs\CWKey-Manual-RU.pdf"; DestDir: "{app}"; Flags: ignoreversion
 Filename: "{app}\language.ini"; Section: "CWKey"; Key: "language"; String: "{language}"; Flags: uninsdeletesection
 
 [Icons]
-Name: "{autoprograms}\CWKey"; Filename: "{app}\CWKey.exe"
+Name: "{autoprograms}\CWKey-YO9VA"; Filename: "{app}\CWKey.exe"
 Name: "{autoprograms}\{cm:Manual}"; Filename: "{app}\CWKey-Manuale.pdf"; Languages: it
 Name: "{autoprograms}\{cm:Manual}"; Filename: "{app}\CWKey-Manual.pdf"; Languages: en
-Name: "{autodesktop}\CWKey"; Filename: "{app}\CWKey.exe"; Tasks: desktopicon
+Name: "{autodesktop}\CWKey-YO9VA"; Filename: "{app}\CWKey.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\CWKey.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
-
-[InstallDelete]
-; SunKey (vecchio nome): eseguibile e collegamenti non servono più
-Type: files; Name: "{autopf}\SunKey\SunKey.exe"
-Type: files; Name: "{autopf}\SunKey\language.ini"
-Type: files; Name: "{autoprograms}\SunKey.lnk"
-Type: files; Name: "{autoprograms}\Manuale di SunKey.lnk"
-Type: files; Name: "{autoprograms}\SunKey manual.lnk"
-Type: files; Name: "{autodesktop}\SunKey.lnk"
 
 [UninstallDelete]
 Type: files; Name: "{app}\language.ini"

@@ -95,7 +95,7 @@ namespace HfSunSdr.Logging
             return sb.ToString();
         }
 
-        public static readonly string Header = $"{Brand.Name} log\n<ADIF_VER:5>3.1.4 <PROGRAMID:{Brand.Name.Length}>{Brand.Name} <EOH>\n";
+        public static readonly string Header = $"{Brand.ProgramId} log\n<ADIF_VER:5>3.1.4 <PROGRAMID:{Brand.ProgramId.Length}>{Brand.ProgramId} <EOH>\n";
 
         /// <summary>Manda il record via UDP (un datagramma per QSO).</summary>
         public static async Task SendUdpAsync(string record, string host, int port)

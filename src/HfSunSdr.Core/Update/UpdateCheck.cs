@@ -21,7 +21,10 @@ namespace HfSunSdr.Update
     /// </summary>
     public static class UpdateCheck
     {
-        public const string Repo = "IZ0JNY/CWKey";
+        /// <summary>Le release di questa versione (YO9VA): quelle del CWKey ufficiale la sostituirebbero.</summary>
+        public const string Repo = "Eugen68/CWKey";
+        /// <summary>Il progetto originale di IZ0JNY (sostenitori, pagina del progetto).</summary>
+        public const string UpstreamRepo = "IZ0JNY/CWKey";
         public const string LatestApi = "https://api.github.com/repos/" + Repo + "/releases/latest";
         /// <summary>Elenco delle release: SunKeyMB1 cerca qui la sua più recente (tag «mb1-v…»), che non è la «latest» del repository.</summary>
         public const string ListApi = "https://api.github.com/repos/" + Repo + "/releases?per_page=40";

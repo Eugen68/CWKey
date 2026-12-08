@@ -22,16 +22,30 @@ namespace HfSunSdr
         /// <summary>Il log delle versioni con il vecchio nome: se c'è si continua a usare quello.</summary>
         public const string OldAdiPath = "SunKeyMB1/sunkeymb1.adi";
 #else
-        public const string Name = "CWKey";
+        /// <summary>
+        /// Versione di YO9VA (CWKey di IZ0JNY con Yaesu FTDX10 e SDRplay RSP): nome, impostazioni, aggiornamenti e
+        /// installazione propri, così può stare sullo stesso PC del CWKey ufficiale senza che l'uno tocchi l'altro.
+        /// </summary>
+        public const string Name = "CWKey-YO9VA";
         public const bool IsMB1 = false;
         public const string TagPrefix = "v";
-        /// <summary>Stessa cartella delle impostazioni di SunKey: chi aggiorna ritrova tutto.</summary>
-        public const string SettingsFolder = "HF-Sun-SDR";
+        /// <summary>Impostazioni proprie: il CWKey ufficiale (cartella HF-Sun-SDR) toglierebbe quelle del FTDX10 e dell'RSP.</summary>
+        public const string SettingsFolder = "CWKey-YO9VA";
+        /// <summary>Nome del programma per i log (ADIF PROGRAMID, UDP WSJT-X): resta «CWKey», così Log4OM non va riconfigurato.</summary>
+        public const string ProgramId = "CWKey";
+        /// <summary>Al primo avvio si riprendono le impostazioni del CWKey ufficiale, se ci sono.</summary>
+        public const string? InheritSettingsFolder = "HF-Sun-SDR";
         public const string AdiFile = "cwkey.adi";
         public const string OldAdiPath = "SunKey/sunkey.adi";
 #endif
-        /// <summary>Cartella in Documenti (registrazioni, log ADIF, MASTER.SCP scaricato).</summary>
+#if MB1
+        public const string ProgramId = Name;
+        public const string? InheritSettingsFolder = null;
         public const string DocsFolder = Name;
+#else
+        /// <summary>Cartella in Documenti (registrazioni, log ADIF, MASTER.SCP scaricato): la stessa del CWKey ufficiale, log in comune.</summary>
+        public const string DocsFolder = "CWKey";
+#endif
         /// <summary>Edizione con release proprie (tag con prefisso), che non sono la «latest» del repository.</summary>
         public const bool IsSideEdition = IsMB1;
 

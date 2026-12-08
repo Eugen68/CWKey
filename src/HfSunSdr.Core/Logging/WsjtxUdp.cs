@@ -19,7 +19,7 @@ namespace HfSunSdr.Logging
     {
         public const uint Magic = 0xADBCCBDA;
         public const uint Schema = 2;
-        public const string Id = Brand.Name;
+        public const string Id = Brand.ProgramId;
 
         public enum Type : uint { Heartbeat = 0, Status = 1, QsoLogged = 5, LoggedAdif = 12 }
 
@@ -86,7 +86,7 @@ namespace HfSunSdr.Logging
             w.U8(0);                    // operazione speciale: nessuna
             w.U32(uint.MaxValue);       // tolleranza di frequenza: non indicata
             w.U32(uint.MaxValue);       // periodo T/R: non indicato
-            w.Utf8(Brand.Name);        // nome della configurazione
+            w.Utf8(Brand.ProgramId);        // nome della configurazione
             w.Utf8("");                 // messaggio in trasmissione
             return w.Ms.ToArray();
         }
@@ -106,7 +106,7 @@ namespace HfSunSdr.Logging
         {
             var w = new Writer();
             w.Header(Type.LoggedAdif);
-            w.Utf8($"\n<adif_ver:5>3.1.0\n<programid:{Brand.Name.Length}>{Brand.Name}\n<EOH>\n" + Adif.Record(q));
+            w.Utf8($"\n<adif_ver:5>3.1.0\n<programid:{Brand.ProgramId.Length}>{Brand.ProgramId}\n<EOH>\n" + Adif.Record(q));
             return w.Ms.ToArray();
         }
 

@@ -42,22 +42,22 @@ namespace HfSunSdr.Tests
         [Fact]
         public void File_per_sistema()
         {
-            Assert.Equal("CWKey-Setup.exe", UpdateCheck.AssetFor(OSPlatform.Windows, Architecture.X64));
-            Assert.Equal("CWKey-x86_64.AppImage", UpdateCheck.AssetFor(OSPlatform.Linux, Architecture.X64));
-            Assert.Equal("CWKey-macOS-AppleSilicon.zip", UpdateCheck.AssetFor(OSPlatform.OSX, Architecture.Arm64));
-            Assert.Equal("CWKey-macOS-Intel.zip", UpdateCheck.AssetFor(OSPlatform.OSX, Architecture.X64));
+            Assert.Equal($"{HfSunSdr.Brand.Name}-Setup.exe", UpdateCheck.AssetFor(OSPlatform.Windows, Architecture.X64));
+            Assert.Equal($"{HfSunSdr.Brand.Name}-x86_64.AppImage", UpdateCheck.AssetFor(OSPlatform.Linux, Architecture.X64));
+            Assert.Equal($"{HfSunSdr.Brand.Name}-macOS-AppleSilicon.zip", UpdateCheck.AssetFor(OSPlatform.OSX, Architecture.Arm64));
+            Assert.Equal($"{HfSunSdr.Brand.Name}-macOS-Intel.zip", UpdateCheck.AssetFor(OSPlatform.OSX, Architecture.X64));
         }
     
         [Fact]
         public void File_con_la_versione_nel_nome()
         {
-            Assert.True(UpdateCheck.IsAsset("CWKey-Setup.exe", "CWKey-Setup.exe"));
-            Assert.True(UpdateCheck.IsAsset("CWKey-1.0.1-Setup.exe", "CWKey-Setup.exe"));
-            Assert.True(UpdateCheck.IsAsset("CWKey-1.1-macOS-AppleSilicon.zip", "CWKey-macOS-AppleSilicon.zip"));
-            Assert.True(UpdateCheck.IsAsset("CWKey-1.1-x86_64.AppImage", "CWKey-x86_64.AppImage"));
-            Assert.False(UpdateCheck.IsAsset("CWKey-1.1-macOS-Intel.zip", "CWKey-macOS-AppleSilicon.zip"));
-            Assert.False(UpdateCheck.IsAsset("CWKey-Manual-ES.pdf", "CWKey-Setup.exe"));
-            Assert.False(UpdateCheck.IsAsset("CWKey-beta-Setup.exe", "CWKey-Setup.exe"));
+            Assert.True(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-Setup.exe", $"{HfSunSdr.Brand.Name}-Setup.exe"));
+            Assert.True(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-1.0.1-Setup.exe", $"{HfSunSdr.Brand.Name}-Setup.exe"));
+            Assert.True(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-1.1-macOS-AppleSilicon.zip", $"{HfSunSdr.Brand.Name}-macOS-AppleSilicon.zip"));
+            Assert.True(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-1.1-x86_64.AppImage", $"{HfSunSdr.Brand.Name}-x86_64.AppImage"));
+            Assert.False(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-1.1-macOS-Intel.zip", $"{HfSunSdr.Brand.Name}-macOS-AppleSilicon.zip"));
+            Assert.False(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-Manual-ES.pdf", $"{HfSunSdr.Brand.Name}-Setup.exe"));
+            Assert.False(UpdateCheck.IsAsset($"{HfSunSdr.Brand.Name}-beta-Setup.exe", $"{HfSunSdr.Brand.Name}-Setup.exe"));
         }
 }
 }

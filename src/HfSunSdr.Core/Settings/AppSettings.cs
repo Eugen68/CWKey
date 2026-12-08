@@ -391,6 +391,11 @@ namespace HfSunSdr.Settings
             path ??= Path.Combine(Folder, "settings.json");
             // chi usava SunKeyMB1 (edizione a parte fino alla 0.6.5): al primo avvio di CWKey si riprendono le sue impostazioni, con la radio MB1
             bool fromMb1 = false;
+            if (defaultPath && Brand.InheritSettingsFolder is string inherit && !File.Exists(path))
+            {
+                string old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), inherit, "settings.json");
+                if (File.Exists(old)) { try { File.Copy(old, path); } catch { } }
+            }
             if (defaultPath && !Brand.IsMB1 && !File.Exists(path))
             {
                 string old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SunKeyMB1", "settings.json");
