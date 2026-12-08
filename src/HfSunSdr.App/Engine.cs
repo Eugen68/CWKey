@@ -142,6 +142,10 @@ namespace HfSunSdr.App
         public Engine(AppSettings s)
         {
             Settings = s;
+            // sospensione del PC: l'SDRplay si chiude prima (se no il servizio della API cade) e si riapre al risveglio
+            PowerEvents.Start();
+            PowerEvents.Suspending += OnSuspending;
+            PowerEvents.Resumed += OnResumed;
             HfSunSdr.Brand.Flex = s.IsFlex;
             HfSunSdr.Brand.Icom = s.IsIcom;
             HfSunSdr.Brand.Yaesu = s.IsYaesu;
@@ -398,8 +402,30 @@ namespace HfSunSdr.App
             }
         }
 
+        private bool _sdrSuspended;
+
+        private void OnSuspending()
+        {
+            if (Tci is not HfSunSdr.Yaesu.YaesuClient yc || yc.IqName.Length == 0) return;
+            yc.SuspendIq();
+            _sdrSuspended = true;
+            string m = Lang.T("PC in sospensione: SDR chiuso", "PC going to sleep: SDR closed");
+            LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+        }
+
+        private void OnResumed()
+        {
+            if (!_sdrSuspended || Tci is not HfSunSdr.Yaesu.YaesuClient yc) return;
+            _sdrSuspended = false;
+            yc.ResumeIq();
+            string m = Lang.T("PC risvegliato: riapro l'SDR", "PC woke up: reopening the SDR");
+            LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+        }
+
         public void Dispose()
         {
+            PowerEvents.Suspending -= OnSuspending;
+            PowerEvents.Resumed -= OnResumed;
             Tci?.Dispose(); SpotServer?.Dispose(); Cluster?.Dispose();
             Cat?.Dispose();
         }

@@ -506,6 +506,25 @@ namespace HfSunSdr.Yaesu
             return Task.CompletedTask;
         }
 
+        private volatile bool _iqSuspended;
+
+        /// <summary>
+        /// Il PC va in sospensione: si chiude l'SDR adesso (la sospensione con l'IQ in corso fa cadere il servizio
+        /// della SDRplay API). Lo skimmer resta voluto: dopo <see cref="ResumeIq"/> si riapre da solo.
+        /// </summary>
+        public void SuspendIq()
+        {
+            _iqSuspended = true;
+            CloseIq();
+        }
+
+        /// <summary>Il PC si è risvegliato: l'SDR si riapre al prossimo controllo (entro 5 s).</summary>
+        public void ResumeIq()
+        {
+            _iqSuspended = false;
+            Interlocked.Exchange(ref _lastIqTicks, Environment.TickCount64);
+        }
+
         public Task<bool> StopIqAsync()
         {
             _iqWanted = false;
@@ -520,7 +539,7 @@ namespace HfSunSdr.Yaesu
 
         private void OpenIqLocked()
         {
-            if (_openIq == null || _iq != null || !Connected) return;
+            if (_openIq == null || _iq != null || !Connected || _iqSuspended) return;
             try
             {
                 var q = _openIq(_iqRate > 0 ? _iqRate : 96000);
@@ -563,7 +582,7 @@ namespace HfSunSdr.Yaesu
         /// </summary>
         private void CheckIq()
         {
-            if (!_iqWanted || _openIq == null) return;
+            if (!_iqWanted || _openIq == null || _iqSuspended) return;
             if (_iq == null) { OpenIq(); return; }
             if (Environment.TickCount64 - Interlocked.Read(ref _lastIqTicks) > 10_000)
             {
