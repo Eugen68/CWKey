@@ -209,7 +209,7 @@ namespace HfSunSdr.Yaesu
                     Send("AI0;ID;VS;FA;FB;MD0;TX;ST;KS;KP;XT;");
                     OpenKeyLine();
                     OpenAudio();
-                    if (_iqWanted) OpenIq();
+                    if (_iqWanted) _ = Task.Run(OpenIq);   // a parte: avviare il servizio dell'SDR può durare secondi, il CAT non aspetta
                     int n = 0;
                     while (!ct.IsCancellationRequested)
                     {
@@ -222,6 +222,8 @@ namespace HfSunSdr.Yaesu
                         // frequenza, modo e TX a ogni giro; il resto ogni secondo
                         Send(++n % 5 == 0 ? "VS;FA;FB;MD0;TX;ST;KS;KP;XT;" : "VS;FA;FB;MD0;TX;");
                         if (n % 25 == 0 && Device.Length == 0) Send("ID;");
+                        if (n % 25 == 0 && Interlocked.CompareExchange(ref _iqChecking, 1, 0) == 0)
+                            _ = Task.Run(() => { try { CheckIq(); } finally { Interlocked.Exchange(ref _iqChecking, 0); } });
                     }
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -513,7 +515,12 @@ namespace HfSunSdr.Yaesu
 
         private void OpenIq()
         {
-            if (_openIq == null || _iq != null) return;
+            lock (_iqOpenLock) OpenIqLocked();
+        }
+
+        private void OpenIqLocked()
+        {
+            if (_openIq == null || _iq != null || !Connected) return;
             try
             {
                 var q = _openIq(_iqRate > 0 ? _iqRate : 96000);
@@ -534,10 +541,44 @@ namespace HfSunSdr.Yaesu
                 Write(Lang.T($"IQ dell'SDR da «{q.Name}», centro {(SdrCenterHz > 0 ? (SdrCenterHz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " kHz" : "= VFO A")}",
                              $"SDR IQ from \"{q.Name}\", centre {(SdrCenterHz > 0 ? (SdrCenterHz / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " kHz" : "= VFO A")}"));
             }
-            catch (Exception ex) { Write(Lang.T($"Scheda IQ non aperta: {ex.Message}", $"IQ sound card not opened: {ex.Message}")); }
+            catch (Exception ex)
+            {
+                // lo stesso errore a ogni nuovo tentativo (ogni 5 s) si scrive una volta sola
+                string m = Lang.T($"Scheda IQ non aperta: {ex.Message} (riprovo ogni 5 s)", $"IQ sound card not opened: {ex.Message} (retrying every 5 s)");
+                if (m != _iqError) { _iqError = m; Write(m); }
+                return;
+            }
+            if (_iqError.Length > 0) _iqError = "";
+            Interlocked.Exchange(ref _lastIqTicks, Environment.TickCount64);
+        }
+
+        private string _iqError = "";
+        private int _iqChecking;
+        private readonly object _iqOpenLock = new();
+        private long _lastIqTicks;
+
+        /// <summary>
+        /// Ogni 5 s, con la radio collegata: se l'IQ serve ma non è aperto si riprova (per esempio il servizio della
+        /// SDRplay API era fermo); se è aperto ma da 10 s non arriva niente (servizio caduto) lo si chiude e si riapre.
+        /// </summary>
+        private void CheckIq()
+        {
+            if (!_iqWanted || _openIq == null) return;
+            if (_iq == null) { OpenIq(); return; }
+            if (Environment.TickCount64 - Interlocked.Read(ref _lastIqTicks) > 10_000)
+            {
+                Write(Lang.T("IQ fermo da 10 s: riapro il ricevitore", "No IQ for 10 s: reopening the receiver"));
+                CloseIq();
+                OpenIq();
+            }
         }
 
         private void CloseIq()
+        {
+            lock (_iqOpenLock) CloseIqLocked();
+        }
+
+        private void CloseIqLocked()
         {
             var q = _iq; _iq = null;
             if (q == null) return;
@@ -549,6 +590,7 @@ namespace HfSunSdr.Yaesu
 
         private void OnIqSamples(float[] iq, int pairs, int rate)
         {
+            Interlocked.Exchange(ref _lastIqTicks, Environment.TickCount64);
             long center = IqCenterHz;
             if (center <= 0) return;
             // il VFO A fuori dalla banda dell'SDR (cambio di banda sulla radio ma non sull'SDR): lo si dice una volta

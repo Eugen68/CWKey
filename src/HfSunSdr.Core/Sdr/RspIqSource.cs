@@ -53,6 +53,12 @@ namespace HfSunSdr.Sdr
         /// </summary>
         private static readonly object ApiLock = new();
         private static bool _apiOpen;
+        /// <summary>Il servizio è caduto mentre la API era aperta: alla prossima apertura la si riapre.</summary>
+        private static bool _apiStale;
+
+        private static Exception ServiceDown() => new InvalidOperationException(Lang.T(
+            "SDRplay API Service fermo e non si avvia (Servizi di Windows › SDRplay API Service › Avvia)",
+            "SDRplay API Service is stopped and does not start (Windows Services › SDRplay API Service › Start)"));
         private static float _apiVersion;
         private float[] _buf = new float[8192];
 
@@ -64,6 +70,8 @@ namespace HfSunSdr.Sdr
         public int HwVer { get; private set; }
         public string Serial { get; private set; } = "";
         public long Samples { get; private set; }
+        /// <summary>All'apertura il servizio della SDRplay API era fermo ed è stato avviato da qui.</summary>
+        public bool StartedService { get; private set; }
 
         // stato del sovraccarico del ricevitore che lavora (statico: c'è un solo SDRplay aperto per volta)
         private static int _runningCount;
@@ -97,11 +105,33 @@ namespace HfSunSdr.Sdr
 
         private void OpenLocked()
         {
+            // la API era già aperta ma il servizio è caduto dopo (o è fermo adesso): la vecchia apertura parla con
+            // un servizio che non c'è più. Si avvia il servizio, poi si chiude e si riapre la API, senza ApiVersion
+            // (dopo una riapertura va in AccessViolation; la versione è già nota).
+            if (_apiOpen && (_apiStale || SdrPlayService.IsStopped()))
+            {
+                if (SdrPlayService.IsStopped())
+                {
+                    StartedService = true;
+                    if (!SdrPlayService.TryStart()) throw ServiceDown();
+                }
+                try { SdrPlayApi.sdrplay_api_Close(); } catch { }
+                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Open(), "Open");
+                _apiStale = false;
+            }
             if (!_apiOpen)
             {
                 try
                 {
-                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Open(), "Open");
+                    int e = SdrPlayApi.sdrplay_api_Open();
+                    if (e != 0 && SdrPlayService.IsStopped())
+                    {
+                        // il servizio della API è fermo (di solito dopo che è caduto): lo si avvia e si riprova
+                        StartedService = true;
+                        if (!SdrPlayService.TryStart()) throw ServiceDown();
+                        e = SdrPlayApi.sdrplay_api_Open();
+                    }
+                    SdrPlayApi.Check(e, "Open");
                 }
                 catch (DllNotFoundException)
                 {
@@ -117,7 +147,11 @@ namespace HfSunSdr.Sdr
                 SdrPlayApi.sdrplay_api_LockDeviceApi();
                 try
                 {
-                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_GetDevices(_device, out uint n, 16), "GetDevices");
+                    // errore qui o alla scelta del ricevitore: forse la API parla ancora con un servizio caduto e
+                    // riavviato da Windows; al prossimo tentativo la si riapre
+                    int ge = SdrPlayApi.sdrplay_api_GetDevices(_device, out uint n, 16);
+                    if (ge != 0) _apiStale = true;
+                    SdrPlayApi.Check(ge, "GetDevices");
                     if (n == 0) throw new InvalidOperationException(Lang.T("nessun ricevitore SDRplay collegato (o è aperto da un altro programma, per esempio SDRuno)", "no SDRplay receiver connected (or it is open in another program, e.g. SDRuno)"));
                     int pick = 0;
                     for (int i = 0; i < n; i++)
@@ -125,7 +159,9 @@ namespace HfSunSdr.Sdr
                     byte* d = _device + pick * SdrPlayApi.DeviceSize;
                     if (pick != 0) Buffer.MemoryCopy(d, _device, SdrPlayApi.DeviceSize, SdrPlayApi.DeviceSize);
                     *(int*)(_device + SdrPlayApi.DevTuner) = SdrPlayApi.TunerA;
-                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_SelectDevice(_device), "SelectDevice");
+                    int se = SdrPlayApi.sdrplay_api_SelectDevice(_device);
+                    if (se != 0) _apiStale = true;
+                    SdrPlayApi.Check(se, "SelectDevice");
                     _selected = true;
                 }
                 finally { SdrPlayApi.sdrplay_api_UnlockDeviceApi(); }
@@ -238,7 +274,9 @@ namespace HfSunSdr.Sdr
                 _running = false;
                 Interlocked.Decrement(ref _runningCount);
                 Overloaded = false;
-                SdrPlayApi.sdrplay_api_Uninit(_dev);
+                // servizio caduto: le chiamate alla API aspetterebbero decine di secondi una risposta che non arriva
+                if (SdrPlayService.IsStopped()) _apiStale = true;
+                else SdrPlayApi.sdrplay_api_Uninit(_dev);
             }
         }
 
@@ -312,11 +350,12 @@ namespace HfSunSdr.Sdr
             try { Stop(); } catch { }
             lock (_lock)
             {
-                if (_selected && _device != null)
+                if (_selected && _device != null && SdrPlayService.IsStopped()) _apiStale = true;
+                else if (_selected && _device != null)
                 {
                     try { SdrPlayApi.sdrplay_api_LockDeviceApi(); SdrPlayApi.sdrplay_api_ReleaseDevice(_device); SdrPlayApi.sdrplay_api_UnlockDeviceApi(); } catch { }
-                    _selected = false;
                 }
+                _selected = false;
                 // la API resta aperta (vedi ApiLock): si rilascia solo il ricevitore
                 if (_device != null) { NativeMemory.Free(_device); _device = null; }
                 _dev = IntPtr.Zero; _params = IntPtr.Zero;

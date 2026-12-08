@@ -297,6 +297,11 @@ namespace HfSunSdr.App
                     {
                         var rsp = new HfSunSdr.Sdr.RspIqSource(rate, 14_040_000, opt);
                         rsp.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
+                        if (rsp.StartedService)
+                        {
+                            string m = Lang.T("SDRplay API Service era fermo: avviato da CWKey", "SDRplay API Service was stopped: started by CWKey");
+                            LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+                        }
                         LogToFile(rsp.Describe());
                         return rsp;
                     }, 0, 0);
