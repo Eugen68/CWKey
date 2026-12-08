@@ -176,6 +176,10 @@ namespace HfSunSdr.Tci
                                     else { Frequency = f; await Send($"vfo:0,0,{F(f)};"); }
                                 }
                                 break;
+                            case "modulation":
+                                var mm = arg.Split(',');
+                                if (mm.Length >= 2) { Modulation = mm[1].Trim().ToLowerInvariant(); await Send($"modulation:0,{Modulation};"); }
+                                break;
                             case "cw_macros_speed":
                                 await Send($"cw_macros_speed:{arg};");
                                 break;

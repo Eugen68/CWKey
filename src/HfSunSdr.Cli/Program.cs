@@ -25,7 +25,7 @@ namespace HfSunSdr.Cli
   sunkey-cli synth <file.wav> ""TESTO"" [--wpm 20] [--pitch 600] [--snr 10] [--jitter 0] [--rate 8000] [--seed 1]
       genera un file WAV di prova con il CW del testo, con rumore e irregolarità a scelta
 
-  sunkey-cli simulate [--port 40001] [--text ""CQ DE IK0ABC K""] [--wpm 20] [--pitch 620] [--snr 15]
+  sunkey-cli simulate [--port 40001] [--text ""CQ DE IK0ABC K""] [--wpm 20] [--pitch 620] [--snr 15] [--mode usb]
       radio finta TCI su questo PC, per provare il programma senza la SunSDR
 
   sunkey-cli bench
@@ -131,7 +131,8 @@ namespace HfSunSdr.Cli
             using var sim = new TciSimulator(port)
             {
                 Text = o.TryGetValue("text", out var t) ? t : "CQ CQ DE IK0ABC IK0ABC K",
-                Wpm = D(o, "wpm", 20), PitchHz = D(o, "pitch", 620), SnrDb = D(o, "snr", 15)
+                Wpm = D(o, "wpm", 20), PitchHz = D(o, "pitch", 620), SnrDb = D(o, "snr", 15),
+                Modulation = o.TryGetValue("mode", out var md) ? md.ToLowerInvariant() : "cw"
             };
             sim.CommandReceived += c => Console.WriteLine("← " + c);
             sim.Start();

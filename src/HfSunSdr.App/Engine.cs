@@ -129,9 +129,10 @@ namespace HfSunSdr.App
             if (!Settings.SpotServerOn) return;
             try
             {
-                var srv = new Spots.SpotServer(Settings.SpotServerPort, Settings.MyCall);
+                var srv = new Spots.SpotServer(Settings.SpotServerPort, Settings.MyCall, Settings.SpotServerLan);
                 srv.Start();
                 SpotServer = srv;
+                if (Settings.SpotServerLan) LogLines.Enqueue(Lang.T($"{DateTime.Now:HH:mm:ss} Porta spot {Settings.SpotServerPort} aperta anche agli altri PC della rete", $"{DateTime.Now:HH:mm:ss} Spot port {Settings.SpotServerPort} also open to the other PCs on the network", $"{DateTime.Now:HH:mm:ss} Puerto de spots {Settings.SpotServerPort} abierto también a los otros PC de la red", $"{DateTime.Now:HH:mm:ss} Port de spots {Settings.SpotServerPort} ouvert aussi aux autres PC du réseau", $"{DateTime.Now:HH:mm:ss} Порт спотов {Settings.SpotServerPort} открыт и для других ПК в сети", $"{DateTime.Now:HH:mm:ss} Spot-Port {Settings.SpotServerPort} auch für die anderen PCs im Netzwerk offen"));
                 LogLines.Enqueue(Lang.T($"{DateTime.Now:HH:mm:ss} Spot per i programmi di log su telnet://localhost:{Settings.SpotServerPort}", $"{DateTime.Now:HH:mm:ss} Spots for logging programs on telnet://localhost:{Settings.SpotServerPort}", $"{DateTime.Now:HH:mm:ss} Spots para los programas de log en telnet://localhost:{Settings.SpotServerPort}", $"{DateTime.Now:HH:mm:ss} Spots pour les logiciels de log sur telnet://localhost:{Settings.SpotServerPort}", $"{DateTime.Now:HH:mm:ss} Споты для программ-журналов на telnet://localhost:{Settings.SpotServerPort}", $"{DateTime.Now:HH:mm:ss} Spots für Logprogramme auf telnet://localhost:{Settings.SpotServerPort}"));
             }
             catch (Exception ex) { LogLines.Enqueue(Lang.T($"{DateTime.Now:HH:mm:ss} Server degli spot non avviato: {ex.Message}", $"{DateTime.Now:HH:mm:ss} Spot server not started: {ex.Message}", $"{DateTime.Now:HH:mm:ss} Servidor de spots no iniciado: {ex.Message}", $"{DateTime.Now:HH:mm:ss} Serveur de spots non démarré : {ex.Message}", $"{DateTime.Now:HH:mm:ss} Сервер спотов не запущен: {ex.Message}", $"{DateTime.Now:HH:mm:ss} Spot-Server nicht gestartet: {ex.Message}")); }
@@ -195,6 +196,7 @@ namespace HfSunSdr.App
             string c = new string((call ?? "").Trim().ToUpperInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray()).Trim('-');
             if (c.Length == 0) c = "NOCALL";
             string r = (radio ?? "").Trim().ToLowerInvariant() switch { "mb1" => "MB1", "flex" => "Flex", "icom" => "Icom", "yaesu" => "FTDX10", _ => "SunSDR" };
+            if (HfSunSdr.Settings.AppSettings.Session.Length > 0) r += "_" + HfSunSdr.Settings.AppSettings.Session;   // più copie di CWKey: un registro per sessione
             return $"{HfSunSdr.Brand.Name.ToLowerInvariant()}-log_{c}_{r}_{when:yyyy-MM-dd_HHmm}.txt";
         }
 

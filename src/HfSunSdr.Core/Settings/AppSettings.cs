@@ -140,6 +140,8 @@ namespace HfSunSdr.Settings
         /// <summary>Server Telnet degli spot per i programmi di log (localhost).</summary>
         public bool SpotServerOn { get; set; } = true;
         public int SpotServerPort { get; set; } = 7300;
+        /// <summary>La porta degli spot risponde anche agli altri PC della rete (per esempio un aggregatore di spot); di serie solo questo PC.</summary>
+        public bool SpotServerLan { get; set; }
         /// <summary>Opacità dello sfondo della finestra (0,15–1): il testo resta pieno, sotto si vede ExpertSDR3.</summary>
         public double BackgroundOpacity { get; set; } = 1.0;
         public bool Topmost { get; set; } = true;
@@ -215,6 +217,8 @@ namespace HfSunSdr.Settings
         public DateTime? FirstUseUtc { get; set; }
         /// <summary>Spuntato «Non mostrare più» nella finestra del contributo.</summary>
         public bool SupportHidden { get; set; }
+        /// <summary>Avviso di fine sviluppo (1.2) già mostrato una volta.</summary>
+        public bool EndNoticeShown { get; set; }
         /// <summary>La finestra del contributo compare all'accensione del contest dopo 5 usi o un mese di utilizzo, finché non si spunta «Non mostrare più».</summary>
         public bool SupportDue(DateTime nowUtc) => !SupportHidden && (ContestUses > 5 || (FirstUseUtc is { } f && nowUtc - f >= TimeSpan.FromDays(30)));
         /// <summary>Numeri tagliati nel progressivo in modo contest: 0 → T, 9 → N.</summary>
@@ -385,10 +389,54 @@ namespace HfSunSdr.Settings
             NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
         };
 
+        /// <summary>
+        /// Sessione di questa copia di CWKey ("" = quella normale). Ogni sessione ha le sue impostazioni in
+        /// «sessions/nome/settings.json», così sullo stesso PC possono girare più CWKey (per esempio più skimmer).
+        /// </summary>
+        public static string Session { get; set; } = "";
+
+        /// <summary>Nome di sessione ripulito per cartelle e file (lettere, cifre, - e _; al massimo 24 caratteri).</summary>
+        public static string SafeSession(string? name)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in (name ?? "").Trim()) sb.Append(char.IsLetterOrDigit(c) || c is '-' or '_' ? c : c == ' ' ? '-' : '\0');
+            string r = sb.ToString().Replace("\0", "").Trim('-');
+            return r.Length > 24 ? r[..24] : r;
+        }
+
+        public static string SessionsFolder => Path.Combine(Folder, "sessions");
+
+        /// <summary>Le sessioni già create (nomi delle cartelle).</summary>
+        public static string[] Sessions()
+        {
+            try { return Directory.Exists(SessionsFolder) ? Directory.GetDirectories(SessionsFolder).Select(Path.GetFileName).Where(n => !string.IsNullOrEmpty(n)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray()! : Array.Empty<string>(); }
+            catch { return Array.Empty<string>(); }
+        }
+
+        /// <summary>Il file delle impostazioni di questa copia: quello normale o quello della sessione.</summary>
+        public static string SettingsFile
+        {
+            get
+            {
+                if (Session.Length == 0) return Path.Combine(Folder, "settings.json");
+                string d = Path.Combine(SessionsFolder, Session);
+                Directory.CreateDirectory(d);
+                return Path.Combine(d, "settings.json");
+            }
+        }
+
         public static AppSettings Load(string? path = null)
         {
             bool defaultPath = path == null;
-            path ??= Path.Combine(Folder, "settings.json");
+            // sessione nuova: parte dalle impostazioni normali (nominativo, macro, colori), con una porta spot sua
+            bool newSession = false;
+            if (defaultPath && Session.Length > 0 && !File.Exists(SettingsFile))
+            {
+                newSession = true;
+                string main = Path.Combine(Folder, "settings.json");
+                if (File.Exists(main)) { try { File.Copy(main, SettingsFile); } catch { } }
+            }
+            path ??= SettingsFile;
             // chi usava SunKeyMB1 (edizione a parte fino alla 0.6.5): al primo avvio di CWKey si riprendono le sue impostazioni, con la radio MB1
             bool fromMb1 = false;
             if (defaultPath && Brand.InheritSettingsFolder is string inherit && !File.Exists(path))
@@ -405,6 +453,7 @@ namespace HfSunSdr.Settings
             try { s = File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new() : new(); }
             catch { s = new(); }
             if (fromMb1) { s.Radio = "mb1"; s.CatEnabled = true; }
+            if (newSession) { s.SpotServerPort = FreeSpotPort(); s.WinX = double.NaN; s.WinY = double.NaN; }
             var def = DefaultMacros();
             while (s.Macros.Count < MacroCount) s.Macros.Add(def[s.Macros.Count]);
             if (s.Macros.Count > MacroCount) s.Macros.RemoveRange(MacroCount, s.Macros.Count - MacroCount);
@@ -449,9 +498,23 @@ namespace HfSunSdr.Settings
             return s;
         }
 
+        /// <summary>La prima porta spot (da 7301) che nessuna altra sessione usa già.</summary>
+        private static int FreeSpotPort()
+        {
+            var used = new System.Collections.Generic.HashSet<int>();
+            foreach (var f in new[] { Path.Combine(Folder, "settings.json") }.Concat(Sessions().Select(n => Path.Combine(SessionsFolder, n, "settings.json"))))
+            {
+                try { if (File.Exists(f) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(f), Json) is { } o) used.Add(o.SpotServerPort); } catch { }
+            }
+            used.Add(7300);
+            int p = 7301;
+            while (used.Contains(p)) p++;
+            return p;
+        }
+
         public void Save(string? path = null)
         {
-            path ??= Path.Combine(Folder, "settings.json");
+            path ??= SettingsFile;
             try { File.WriteAllText(path, JsonSerializer.Serialize(this, Json)); } catch { }
         }
     }

@@ -29,11 +29,12 @@ namespace HfSunSdr.Spots
         public TimeSpan Repeat { get; set; } = TimeSpan.FromMinutes(10);
         public int ClientCount { get { lock (_clients) return _clients.Count; } }
 
-        public SpotServer(int port, string spotter)
+        public SpotServer(int port, string spotter, bool lan = false)
         {
             Port = port;
             Spotter = string.IsNullOrWhiteSpace(spotter) ? "SKIMMER" : spotter.Trim().ToUpperInvariant();
-            _listener = new TcpListener(IPAddress.Loopback, port);
+            // lan: anche dagli altri PC della rete (su Windows il firewall chiede il permesso la prima volta)
+            _listener = new TcpListener(lan ? IPAddress.Any : IPAddress.Loopback, port);
         }
 
         public void Start()

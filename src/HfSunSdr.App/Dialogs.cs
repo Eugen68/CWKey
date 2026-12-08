@@ -433,6 +433,88 @@ namespace HfSunSdr.App
         }
     }
 
+    /// <summary>
+    /// CWKey è già aperto su questo PC: si sceglie (o si crea) una sessione per aprirne un'altra copia,
+    /// con le sue impostazioni, la sua porta spot e il suo registro.
+    /// </summary>
+    public sealed class SessionWindow : Window
+    {
+        public event Action<string>? Chosen;
+
+        public SessionWindow()
+        {
+            Title = Lang.T("CWKey è già aperto", "CWKey is already open", "CWKey ya está abierto", "CWKey est déjà ouvert", "CWKey уже открыт", "CWKey ist schon geöffnet");
+            Width = 460; SizeToContent = SizeToContent.Height;
+            CanResize = false;
+            FontSize = 13;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            Topmost = true;   // la copia già aperta di solito è «sempre in primo piano»: questa finestra deve stare sopra
+            var p = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
+            p.Children.Add(new TextBlock { Text = Lang.T("Aprire un'altra copia di CWKey?", "Open another copy of CWKey?", "¿Abrir otra copia de CWKey?", "Ouvrir une autre copie de CWKey ?", "Открыть ещё одну копию CWKey?", "Eine weitere Kopie von CWKey öffnen?"), FontSize = 16, FontWeight = FontWeight.Bold });
+            p.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = Lang.T("CWKey è già aperto su questo PC. Per aprirne un'altra copia (per esempio un secondo skimmer su un'altra radio o un altro ricevitore) scegli una sessione: ogni sessione ha le sue impostazioni, la sua porta spot e il suo registro.",
+                    "CWKey is already open on this PC. To open another copy (for example a second skimmer on another radio or receiver) choose a session: each session has its own settings, spot port and log.",
+                    "CWKey ya está abierto en este PC. Para abrir otra copia (por ejemplo un segundo skimmer en otra radio u otro receptor) elige una sesión: cada sesión tiene sus propios ajustes, su puerto de spots y su registro.",
+                    "CWKey est déjà ouvert sur ce PC. Pour en ouvrir une autre copie (par exemple un second skimmer sur une autre radio ou un autre récepteur), choisissez une session : chaque session a ses propres réglages, son port de spots et son journal.",
+                    "CWKey уже открыт на этом ПК. Чтобы открыть ещё одну копию (например, второй скиммер на другом трансивере или приёмнике), выберите сеанс: у каждого сеанса свои настройки, свой порт спотов и свой журнал.",
+                    "CWKey ist auf diesem PC schon geöffnet. Um eine weitere Kopie zu öffnen (zum Beispiel einen zweiten Skimmer an einem anderen Funkgerät oder Empfänger), wähle eine Sitzung: jede Sitzung hat ihre eigenen Einstellungen, ihren Spot-Port und ihr Protokoll."),
+            });
+            var names = Settings.AppSettings.Sessions();
+            var list = new ListBox { MaxHeight = 160 };
+            foreach (var n in names)
+            {
+                bool busy = Instances.InUse(n);
+                list.Items.Add(new ListBoxItem { Content = busy ? n + Lang.T("  (già aperta)", "  (already open)", "  (ya abierta)", "  (déjà ouverte)", "  (уже открыт)", "  (schon geöffnet)") : n, Tag = n, IsEnabled = !busy });
+            }
+            if (names.Length > 0)
+            {
+                p.Children.Add(new TextBlock { Text = Lang.T("Sessioni", "Sessions", "Sesiones", "Sessions", "Сеансы", "Sitzungen"), FontWeight = FontWeight.SemiBold });
+                p.Children.Add(list);
+            }
+            var newRow = new DockPanel();
+            var lbl = new TextBlock { Text = Lang.T("Nuova sessione:", "New session:", "Nueva sesión:", "Nouvelle session :", "Новый сеанс:", "Neue Sitzung:"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            DockPanel.SetDock(lbl, Dock.Left);
+            int k = 2; while (System.Linq.Enumerable.Contains(names, $"Skimmer{k}", StringComparer.OrdinalIgnoreCase)) k++;
+            var name = new TextBox { Text = names.Length == 0 ? "Skimmer2" : "", Watermark = $"Skimmer{k}", MaxLength = 24 };
+            newRow.Children.Add(lbl);
+            newRow.Children.Add(name);
+            p.Children.Add(newRow);
+            p.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gray, FontSize = 12,
+                Text = Lang.T("Una sessione nuova parte dalle impostazioni di adesso (nominativo, macro, colori) con la porta spot successiva libera (7301, 7302…). Poi in ⚙ scegli la radio, il ricevitore o la slice.",
+                    "A new session starts from the current settings (callsign, macros, colours) with the next free spot port (7301, 7302…). Then choose the radio, receiver or slice in ⚙.",
+                    "Una sesión nueva parte de los ajustes actuales (indicativo, macros, colores) con el siguiente puerto de spots libre (7301, 7302…). Luego elige en ⚙ la radio, el receptor o la slice.",
+                    "Une nouvelle session part des réglages actuels (indicatif, macros, couleurs) avec le port de spots libre suivant (7301, 7302…). Choisissez ensuite dans ⚙ la radio, le récepteur ou la slice.",
+                    "Новый сеанс начинается с текущих настроек (позывной, макросы, цвета) и следующего свободного порта спотов (7301, 7302…). Затем выберите в ⚙ трансивер, приёмник или slice.",
+                    "Eine neue Sitzung beginnt mit den jetzigen Einstellungen (Rufzeichen, Makros, Farben) und dem nächsten freien Spot-Port (7301, 7302…). Dann in ⚙ Funkgerät, Empfänger oder Slice wählen.") });
+            var err = new TextBlock { Foreground = Brushes.OrangeRed, IsVisible = false, TextWrapping = TextWrapping.Wrap };
+            p.Children.Add(err);
+            var open = new Button { Content = Lang.T("Apri", "Open", "Abrir", "Ouvrir", "Открыть", "Öffnen"), IsDefault = true, Padding = new Thickness(18, 4) };
+            var cancel = new Button { Content = Lang.T("Annulla", "Cancel", "Cancelar", "Annuler", "Отмена", "Abbrechen"), IsCancel = true, Padding = new Thickness(14, 4), Margin = new Thickness(0, 0, 8, 0) };
+            list.SelectionChanged += (_, _) => { if (list.SelectedItem != null) name.Text = ""; };
+            name.TextChanged += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) list.SelectedItem = null; };
+            open.Click += (_, _) =>
+            {
+                string pick = list.SelectedItem is ListBoxItem li && li.Tag is string t ? t : Settings.AppSettings.SafeSession(string.IsNullOrWhiteSpace(name.Text) ? name.Watermark : name.Text);
+                if (pick.Length == 0) return;
+                if (!Instances.TryTake(pick))
+                {
+                    err.Text = Lang.T($"La sessione «{pick}» è già aperta: scegline un'altra.", $"Session \"{pick}\" is already open: choose another one.", $"La sesión «{pick}» ya está abierta: elige otra.", $"La session «{pick}» est déjà ouverte : choisissez-en une autre.", $"Сеанс «{pick}» уже открыт: выберите другой.", $"Die Sitzung «{pick}» ist schon geöffnet: wähle eine andere.");
+                    err.IsVisible = true;
+                    return;
+                }
+                Chosen?.Invoke(pick);
+            };
+            cancel.Click += (_, _) => Close();
+            var bottom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            bottom.Children.Add(cancel);
+            bottom.Children.Add(open);
+            p.Children.Add(bottom);
+            Content = p;
+        }
+    }
+
     public sealed class SettingsWindow : Window
     {
         /// <summary>Colori proposti in ⚙ (testo e spot).</summary>
@@ -871,6 +953,13 @@ namespace HfSunSdr.App
             var prev599Color = Add(Lang.T("Colore penultimo 599", "Previous 599 colour", "Color penúltimo 599", "Couleur avant-dernier 599", "Цвет предпоследнего 599", "Farbe vorletztes 599"), ColorBox(s.Spot599PrevColor));
             var spotOn = Add(Lang.T("Spot ai programmi di log", "Spots to logging programs", "Spots a los programas de log", "Spots vers les logiciels de log", "Споты для программ-журналов", "Spots an Logprogramme"), new CheckBox { IsChecked = s.SpotServerOn, Content = Lang.T("server Telnet su localhost", "Telnet server on localhost", "Servidor telnet en localhost", "Serveur telnet sur localhost", "Telnet-сервер на localhost", "Telnet-Server auf localhost") });
             var spotPort = Add(Lang.T("Porta Telnet", "Telnet port", "Puerto telnet", "Port telnet", "Порт telnet", "Telnet-Port"), Num(s.SpotServerPort, 1, 65535, 1));
+            var spotLan = Add(Lang.T("Dalla rete", "From the network", "Desde la red", "Depuis le réseau", "Из сети", "Aus dem Netzwerk"), new CheckBox { IsChecked = s.SpotServerLan, Content = Lang.T("anche gli altri PC possono collegarsi", "other PCs can connect too", "también otros PC pueden conectarse", "les autres PC peuvent aussi se connecter", "другие ПК тоже могут подключаться", "auch andere PCs können sich verbinden") });
+            ToolTip.SetTip(spotLan, Lang.T("Spento: la porta degli spot risponde solo ai programmi su questo PC. Acceso: anche agli altri PC della rete (per esempio un aggregatore di spot su un altro computer). Su Windows, la prima volta, consenti CWKey nel firewall.",
+                "Off: the spot port answers only programs on this PC. On: also the other PCs on the network (for example a spot aggregator on another computer). On Windows, the first time, allow CWKey through the firewall.",
+                "Desactivado: el puerto de spots responde solo a los programas de este PC. Activado: también a los otros PC de la red (por ejemplo un agregador de spots en otro ordenador). En Windows, la primera vez, permite CWKey en el cortafuegos.",
+                "Désactivé : le port de spots ne répond qu'aux logiciels de ce PC. Activé : aussi aux autres PC du réseau (par exemple un agrégateur de spots sur un autre ordinateur). Sous Windows, la première fois, autorisez CWKey dans le pare-feu.",
+                "Выключено: порт спотов отвечает только программам на этом ПК. Включено: также другим ПК в сети (например, агрегатору спотов на другом компьютере). В Windows в первый раз разрешите CWKey в брандмауэре.",
+                "Aus: der Spot-Port antwortet nur Programmen auf diesem PC. An: auch den anderen PCs im Netzwerk (zum Beispiel einem Spot-Aggregator auf einem anderen Computer). Unter Windows beim ersten Mal CWKey in der Firewall erlauben."));
             Head(Lang.T("DX cluster (nominativi sulla cascata)", "DX cluster (callsigns on the waterfall)", "DX cluster (indicativos en la cascada)", "DX cluster (indicatifs sur la cascade)", "DX-кластер (позывные на водопаде)", "DX-Cluster (Rufzeichen auf dem Wasserfall)"));
             var clOn = Add("Cluster", new CheckBox { IsChecked = s.ClusterOn, Content = Lang.T("mostra gli spot del cluster", "show the cluster spots", "mostrar los spots del cluster", "afficher les spots du cluster", "показывать споты кластера", "Cluster-Spots anzeigen") });
             var clHost = Add(Lang.T("Indirizzo", "Address", "Dirección", "Adresse", "Адрес", "Adresse"), new TextBox { Text = s.ClusterHost, Watermark = Lang.T("127.0.0.1 = Log4OM su questo PC", "127.0.0.1 = Log4OM on this PC", "127.0.0.1 = Log4OM en este PC", "127.0.0.1 = Log4OM sur ce PC", "127.0.0.1 = Log4OM на этом ПК", "127.0.0.1 = Log4OM auf diesem PC") });
@@ -985,6 +1074,7 @@ namespace HfSunSdr.App
                 s.Where599 = Math.Max(0, where599.SelectedIndex);
                 s.SpotServerOn = spotOn.IsChecked == true;
                 s.SpotServerPort = (int)(spotPort.Value ?? 7300);
+                s.SpotServerLan = spotLan.IsChecked == true;
                 s.ClusterOn = clOn.IsChecked == true;
                 s.CheckUpdates = upd.IsChecked == true;
                 s.ClearOnQsy = qsyClear.IsChecked == true;
