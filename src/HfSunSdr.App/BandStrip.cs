@@ -28,6 +28,8 @@ namespace HfSunSdr.App
         public long VfoA { get; set; }
         public long VfoB { get; set; }
         public bool Split { get; set; }
+        /// <summary>Si ascolta il VFO B (FTDX10 con VFO B in primo piano): le etichette si scambiano.</summary>
+        public bool RxOnB { get; set; }
         public List<(long hz, string call)> Stations { get; } = new();
         /// <summary>Spot del DX cluster (scritti in azzurro, sotto i segnali decodificati).</summary>
         public List<(long hz, string call)> ClusterSpots { get; } = new();
@@ -147,8 +149,8 @@ namespace HfSunSdr.App
                 ctx.DrawLine(new Pen(b, 1, new DashStyle(new double[] { 2, 2 }, 0)), new Point(x, 0), new Point(x, h));
                 ctx.DrawText(new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 9, b), new Point(x + 2, h - 12));
             }
-            Vfo(VfoA, Brushes.LimeGreen, "A");
-            if (Split) Vfo(VfoB, Brushes.OrangeRed, "B TX");
+            Vfo(VfoA, Brushes.LimeGreen, RxOnB ? "B" : "A");
+            if (Split) Vfo(VfoB, Brushes.OrangeRed, RxOnB ? "A TX" : "B TX");
             // frecce dei 599
             for (int i = Math.Min(1, Reports.Count - 1); i >= 0; i--)
             {
