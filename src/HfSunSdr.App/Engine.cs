@@ -143,6 +143,7 @@ namespace HfSunSdr.App
             Settings = s;
             HfSunSdr.Brand.Flex = s.IsFlex;
             HfSunSdr.Brand.Icom = s.IsIcom;
+            HfSunSdr.Brand.Yaesu = s.IsYaesu;
             try { Model = DeepCwModel.TryLoad(); if (Model == null) ModelError = Lang.T("modello DeepCW non trovato", "DeepCW model not found", "Modelo DeepCW no encontrado", "Modèle DeepCW introuvable", "Модель DeepCW не найдена", "DeepCW-Modell nicht gefunden"); }
             catch (Exception ex) { ModelError = ex.Message; }
             Receiver = new CwReceiver(s.PitchHz, s.FilterHz, Model) { AutoTrack = s.AutoTrack, UseDeep = s.UseDeep };
@@ -272,11 +273,35 @@ namespace HfSunSdr.App
             Tci?.Dispose();
             HfSunSdr.Brand.Flex = Settings.IsFlex;
             HfSunSdr.Brand.Icom = Settings.IsIcom;
-            IRadio t = Settings.IsIcom
+            HfSunSdr.Brand.Yaesu = Settings.IsYaesu;
+            string audioName = Settings.YaesuAudio;
+            IRadio t = Settings.IsYaesu
+                ? (Settings.YaesuCatVia is 1 or 2
+                    ? HfSunSdr.Yaesu.YaesuClient.ViaOmniRig(Settings.YaesuCatVia, Settings.YaesuKeyPort, Settings.YaesuKeyRts, () => SoundCard.Open(audioName), (HfSunSdr.Yaesu.PttMode)Math.Clamp(Settings.YaesuPtt, 0, 3))
+                    : new HfSunSdr.Yaesu.YaesuClient(Settings.YaesuCatPort, Settings.YaesuBaud, Settings.YaesuKeyPort, Settings.YaesuKeyRts, () => SoundCard.Open(audioName), (HfSunSdr.Yaesu.PttMode)Math.Clamp(Settings.YaesuPtt, 0, 3)))
+                : Settings.IsIcom
                 ? new IcomClient(Settings.IcomPort) { IqWanted = SkimmerOn ? Settings.IqRate : 0 }
                 : Settings.IsFlex
                 ? new HfSunSdr.Flex.FlexClient(Settings.FlexHost, Settings.FlexPort, Settings.FlexSlice, Settings.DaxChannel) { IqWanted = SkimmerOn ? Settings.IqRate : 0 }
                 : new TciClient(Settings.TciHost, Settings.TciPort, Settings.Receiver) { AudioWanted = true, IqWanted = SkimmerOn ? Settings.IqRate : 0 };
+            if (t is HfSunSdr.Yaesu.YaesuClient yc)
+            {
+                yc.KeyerMemory = Settings.YaesuKeyerMemory;
+                string iqName = Settings.YaesuIqDevice;
+                if (Settings.IqFromSdrPlay)
+                {
+                    var opt = new HfSunSdr.Sdr.RspOptions { Lna = Settings.RspLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch };
+                    yc.UseSdr(rate =>
+                    {
+                        var rsp = new HfSunSdr.Sdr.RspIqSource(rate, 14_040_000, opt);
+                        rsp.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
+                        LogToFile(rsp.Describe());
+                        return rsp;
+                    }, 0, 0);
+                }
+                else if (!string.IsNullOrWhiteSpace(iqName)) yc.UseSdr(rate => SoundCard.OpenIq(iqName, rate), Settings.YaesuSdrCenterHz, Settings.YaesuSdrCalHz);
+                if (SkimmerOn) _ = yc.StartIqAsync(Settings.IqRate);
+            }
             t.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
             if (t is HfSunSdr.Flex.FlexClient fc) fc.Trace += LogToFile;
             if (t is IcomClient ic) ic.Trace += LogToFile;

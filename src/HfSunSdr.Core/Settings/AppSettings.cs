@@ -22,20 +22,21 @@ namespace HfSunSdr.Settings
     {
         /// <summary>
         /// Radio: «sunsdr» (ExpertSDR3 via TCI), «mb1» (Expert Electronics MB1: TCI più la porta CAT Kenwood sulle COM del retro,
-        /// per l'amplificatore; prima era l'edizione SunKeyMB1) o «flex» (FlexRadio serie 6000/8000 via API SmartSDR).
+        /// per l'amplificatore; prima era l'edizione SunKeyMB1) «flex» (FlexRadio serie 6000/8000 via API SmartSDR), «icom» (IC-7610 / IC-7760) o «yaesu» (FTDX10 via CAT USB).
         /// </summary>
         public string Radio { get; set; } = "sunsdr";
         public bool IsFlex => string.Equals(Radio, "flex", StringComparison.OrdinalIgnoreCase);
         public bool IsMb1 => string.Equals(Radio, "mb1", StringComparison.OrdinalIgnoreCase);
         /// <summary>Icom IC-7610 / IC-7760: CI-V sulla porta COM del cavo USB (IC-7610 presa USB 1, IC-7760 presa USB B del controller) e IQ dalla presa USB 3.0 (IC-7610 USB 2, IC-7760 USB del deck RF (USB 3.0, driver FTDI D3XX).</summary>
+        public bool IsYaesu => string.Equals(Radio, "yaesu", StringComparison.OrdinalIgnoreCase);
         public bool IsIcom => string.Equals(Radio, "icom", StringComparison.OrdinalIgnoreCase);
         /// <summary>Icom: porta COM del CI-V; vuota = la cerca da sola fra le porte presenti.</summary>
         public string IcomPort { get; set; } = "";
         /// <summary>La porta CAT per l'amplificatore lavora solo con la radio MB1 scelta e la porta accesa.</summary>
         public bool CatActive => IsMb1 && CatEnabled;
         /// <summary>Le radio nell'ordine dei menu (prima apertura e ⚙ › Connessione).</summary>
-        public static readonly string[] RadioKeys = { "sunsdr", "mb1", "flex", "icom" };
-        public static string[] RadioNames => new[] { Lang.T("SunSDR con ExpertSDR3 (TCI)", "SunSDR with ExpertSDR3 (TCI)", "SunSDR con ExpertSDR3 (TCI)", "SunSDR avec ExpertSDR3 (TCI)", "SunSDR с ExpertSDR3 (TCI)", "SunSDR mit ExpertSDR3 (TCI)"), Lang.T("SunSDR MB1 (TCI + CAT per l'amplificatore)", "SunSDR MB1 (TCI + CAT for the amplifier)", "SunSDR MB1 (TCI + CAT para el amplificador)", "SunSDR MB1 (TCI + CAT pour l'amplificateur)", "SunSDR MB1 (TCI + CAT для усилителя)", "SunSDR MB1 (TCI + CAT für die Endstufe)"), "FlexRadio (SmartSDR)", "Icom IC-7610 / IC-7760 (USB)" };
+        public static readonly string[] RadioKeys = { "sunsdr", "mb1", "flex", "icom", "yaesu" };
+        public static string[] RadioNames => new[] { Lang.T("SunSDR con ExpertSDR3 (TCI)", "SunSDR with ExpertSDR3 (TCI)", "SunSDR con ExpertSDR3 (TCI)", "SunSDR avec ExpertSDR3 (TCI)", "SunSDR с ExpertSDR3 (TCI)", "SunSDR mit ExpertSDR3 (TCI)"), Lang.T("SunSDR MB1 (TCI + CAT per l'amplificatore)", "SunSDR MB1 (TCI + CAT for the amplifier)", "SunSDR MB1 (TCI + CAT para el amplificador)", "SunSDR MB1 (TCI + CAT pour l'amplificateur)", "SunSDR MB1 (TCI + CAT для усилителя)", "SunSDR MB1 (TCI + CAT für die Endstufe)"), "FlexRadio (SmartSDR)", "Icom IC-7610 / IC-7760 (USB)", "Yaesu FTDX10 (CAT USB)" };
         public int RadioIndex => Math.Max(0, Array.IndexOf(RadioKeys, (Radio ?? "").ToLowerInvariant()));
 
         public string TciHost { get; set; } = "127.0.0.1";
@@ -49,6 +50,40 @@ namespace HfSunSdr.Settings
         public int FlexSlice { get; set; }
         /// <summary>FlexRadio: canale DAX per l'audio del decodificatore (1…8) e per l'IQ dello skimmer (1…4).</summary>
         public int DaxChannel { get; set; } = 1;
+
+        /// <summary>Yaesu FTDX10: porta CAT (Enhanced COM Port del cavo USB) e velocità (menu «CAT RATE»).</summary>
+        public string YaesuCatPort { get; set; } = "";
+        /// <summary>Yaesu: CAT da 0 = porta COM diretta, 1 = OmniRig Rig1, 2 = OmniRig Rig2.</summary>
+        public int YaesuCatVia { get; set; }
+        public int YaesuBaud { get; set; } = 4800;
+        /// <summary>Yaesu: porta per manipolare con DTR/RTS (Standard COM Port); vuota = keyer della radio via CAT.</summary>
+        public string YaesuKeyPort { get; set; } = "";
+        /// <summary>Yaesu: manipolazione su RTS invece che su DTR.</summary>
+        public bool YaesuKeyRts { get; set; }
+        /// <summary>Yaesu: PTT con la manipolazione DTR/RTS: 0 CAT (TX1), 1 DTR, 2 RTS, 3 nessuno (break-in).</summary>
+        public int YaesuPtt { get; set; }
+        /// <summary>Yaesu: memoria del keyer della radio (1–5) usata col keyer via CAT; il suo messaggio viene rimesso dopo.</summary>
+        public int YaesuKeyerMemory { get; set; } = 1;
+        /// <summary>Yaesu: scheda audio della radio (vuoto = la prima «USB Audio CODEC»).</summary>
+        public string YaesuAudio { get; set; } = "";
+        /// <summary>Yaesu: scheda stereo con l'IQ dell'SDR sul tap RF (vuoto = niente skimmer).</summary>
+        public string YaesuIqDevice { get; set; } = "";
+        /// <summary>Yaesu: frequenza centrale dell'SDR in Hz (0 = la stessa del VFO A della radio).</summary>
+        public long YaesuSdrCenterHz { get; set; }
+        /// <summary>Yaesu: correzione della frequenza dell'SDR in Hz.</summary>
+        public int YaesuSdrCalHz { get; set; }
+        /// <summary>Valore di <see cref="YaesuIqDevice"/> per un ricevitore SDRplay aperto direttamente con la SDRplay API.</summary>
+        public const string SdrPlayDevice = "SDRplay";
+        public bool IqFromSdrPlay => string.Equals(YaesuIqDevice, SdrPlayDevice, StringComparison.OrdinalIgnoreCase);
+        /// <summary>SDRplay: stato LNA (0 = guadagno massimo).</summary>
+        public int RspLna { get; set; } = 3;
+        /// <summary>SDRplay: riduzione di guadagno IF in dB (20…59).</summary>
+        public int RspGainReduction { get; set; } = 40;
+        public bool RspAgc { get; set; }
+        /// <summary>SDRplay: correzione del quarzo in ppm.</summary>
+        public double RspPpm { get; set; }
+        /// <summary>SDRplay: notch per AM/FM broadcast.</summary>
+        public bool RspNotch { get; set; }
 
         public double PitchHz { get; set; } = 600;
         public double FilterHz { get; set; } = 100;

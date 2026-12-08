@@ -1,0 +1,683 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using HfSunSdr.Rig;
+using HfSunSdr.Yaesu;
+using Xunit;
+
+namespace HfSunSdr.Tests
+{
+    public class YaesuTests
+    {
+        /// <summary>FTDX10 finto: risponde alle domande CAT e ricorda i comandi ricevuti.</summary>
+        private sealed class FakeFtdx10 : ICatLink
+        {
+            public long FA = 14_025_000, FB = 14_027_000;
+            public char Mode = '3';
+            public int Ks = 25, Kp = 30;
+            public bool Tx, Split, Xt;
+            public volatile bool Mute;
+            public readonly string[] Memories = { "", "", "", "", "" };
+            public readonly List<string> Commands = new();
+            public event Action<string>? Received;
+
+            public void Write(string command)
+            {
+                var sb = new StringBuilder();
+                foreach (var c in command.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    lock (Commands) Commands.Add(c);
+                    string a = c.Length > 2 ? c.Substring(2) : "";
+                    switch (c.Substring(0, 2))
+                    {
+                        case "ID": sb.Append("ID0761;"); break;
+                        case "FA": if (a.Length > 0) FA = long.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"FA{FA:D9};"); break;
+                        case "FB": if (a.Length > 0) FB = long.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"FB{FB:D9};"); break;
+                        case "MD": if (a.Length > 1) Mode = a[1]; else sb.Append($"MD0{Mode};"); break;
+                        case "TX": if (a.Length > 0) Tx = a != "0"; else sb.Append(Tx ? "TX1;" : "TX0;"); break;
+                        case "ST": if (a.Length > 0) Split = a != "0"; else sb.Append(Split ? "ST1;" : "ST0;"); break;
+                        case "XT": if (a.Length > 0) Xt = a != "0"; else sb.Append(Xt ? "XT1;" : "XT0;"); break;
+                        case "KS": if (a.Length > 0) Ks = int.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"KS{Ks:D3};"); break;
+                        case "KP": if (a.Length > 0) Kp = int.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"KP{Kp:D2};"); break;
+                        case "KM":
+                            {
+                                int m = a[0] - '1';
+                                // come il FTDX10: la risposta è il testo allungato con spazi a 50 caratteri
+                                if (a.Length == 1) sb.Append($"KM{a}{Memories[m].PadRight(50)};");
+                                else Memories[m] = a.Substring(1).TrimEnd('}').TrimEnd();
+                                break;
+                            }
+                    }
+                }
+                if (sb.Length > 0 && !Mute)
+                {
+                    // le risposte arrivano a pezzi, come dalla seriale
+                    string r = sb.ToString();
+                    int half = r.Length / 2;
+                    Received?.Invoke(r.Substring(0, half));
+                    Received?.Invoke(r.Substring(half));
+                }
+            }
+
+            public bool Has(string cmd) { lock (Commands) return Commands.Contains(cmd); }
+            public void Dispose() { }
+        }
+
+        private sealed class FakeKey : IKeyLine
+        {
+            public readonly Stopwatch Clock = Stopwatch.StartNew();
+            public readonly List<(bool down, double ms)> Edges = new();
+            /// <summary>Tutto in ordine: «K1»/«K0» tasto, «P1»/«P0» PTT.</summary>
+            public readonly List<string> Events = new();
+            public bool PttLine;
+            public bool HasPtt => PttLine;
+            public void SetKey(bool down) { lock (Edges) { Edges.Add((down, Clock.Elapsed.TotalMilliseconds)); Events.Add(down ? "K1" : "K0"); } }
+            public void SetPtt(bool on) { lock (Edges) Events.Add(on ? "P1" : "P0"); }
+            public void Dispose() { }
+        }
+
+        /// <summary>Cavo audio virtuale finto con l'IQ dell'SDR.</summary>
+        private sealed class FakeIq : IIqSource
+        {
+            public event Action<float[], int, int>? Iq;
+            public string Name => "CABLE Output (VB-Audio)";
+            public int Rate;
+            public bool Running, Disposed;
+            public void Start() => Running = true;
+            public void Stop() => Running = false;
+            public void Dispose() => Disposed = true;
+            public void Push(int pairs) => Iq?.Invoke(new float[pairs * 2], pairs, Rate);
+            public void Push(float[] iq, int pairs) => Iq?.Invoke(iq, pairs, Rate);
+        }
+
+        private static YaesuClient Connect(FakeFtdx10 radio, IKeyLine? key = null)
+        {
+            var c = new YaesuClient(() => radio, key == null ? null : () => key, null, "TEST") { PollMs = 20 };
+            c.Start();
+            Wait(() => c.Ready && c.Device.Length > 0 && c.CwPitchHz > 0 && c.CwMacrosSpeed > 0);
+            return c;
+        }
+
+        private static void Wait(Func<bool> cond, int ms = 3000)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!cond())
+            {
+                if (sw.ElapsedMilliseconds > ms) throw new TimeoutException();
+                Thread.Sleep(5);
+            }
+        }
+
+        // ---------------------------------------------------------------- protocollo
+
+        [Fact]
+        public void Formati_dei_comandi()
+        {
+            Assert.Equal("FA014025000;", YaesuCat.SetFreq('A', 14_025_000));
+            Assert.Equal("FB007001500;", YaesuCat.SetFreq('b', 7_001_500));
+            Assert.Equal("KS025;", YaesuCat.SetKeyerSpeed(25));
+            Assert.Equal("KS060;", YaesuCat.SetKeyerSpeed(99));
+            Assert.Equal("MD03;", YaesuCat.SetMode("cw"));
+            Assert.Equal("MD07;", YaesuCat.SetMode("cw", cwLower: true));
+            Assert.Equal("MD0C;", YaesuCat.SetMode("digu"));
+            Assert.Equal(600, YaesuCat.PitchFromKp(30));
+            Assert.Equal("FTDX10", YaesuCat.Model("0761"));
+        }
+
+        [Fact]
+        public void Modi_letti()
+        {
+            Assert.Equal("cw", YaesuCat.ParseMode('3', out bool l)); Assert.False(l);
+            Assert.Equal("cw", YaesuCat.ParseMode('7', out l)); Assert.True(l);
+            Assert.Equal("usb", YaesuCat.ParseMode('2', out _));
+            Assert.Equal("digu", YaesuCat.ParseMode('C', out _));
+        }
+
+        [Fact]
+        public void Risposte_a_pezzi()
+        {
+            var b = new StringBuilder();
+            Assert.Empty(YaesuCat.Split(b, "FA0140"));
+            Assert.Equal(new[] { "FA014025000", "MD03" }, YaesuCat.Split(b, "25000;MD03;TX"));
+            Assert.Equal(new[] { "TX0" }, YaesuCat.Split(b, "0;"));
+            Assert.Equal(0, b.Length);
+        }
+
+        [Fact]
+        public void Testo_per_il_keyer_della_radio()
+        {
+            Assert.Equal("CQ TEST IZ0JNY +", YaesuCat.KeyerText("cq  test\r\nIZ0JNY |AR|"));
+            Assert.Equal("5NN TU", YaesuCat.KeyerText("5NN; TU}"));
+            var parts = YaesuCat.SplitMessage(string.Join(" ", Enumerable.Repeat("CQ TEST", 10)), 50);
+            Assert.All(parts, p => Assert.True(p.Length <= 50));
+            Assert.Equal(string.Join(" ", Enumerable.Repeat("CQ TEST", 10)), string.Concat(parts));
+        }
+
+        [Fact]
+        public void PARIS_dura_50_punti()
+        {
+            Assert.Equal(50, CwTimeline.Build("PARIS ").Sum(s => s.Units));
+            Assert.Equal(1000, CwTimeline.DurationMs("PARIS ", 60), 3);
+            var echo = CwTimeline.Build("E |SK|").Where(s => s.Echo != null).Select(s => s.Echo).ToList();
+            Assert.Equal(new[] { "E", " ", "SK" }, echo);
+        }
+
+        // ---------------------------------------------------------------- client
+
+        [Fact]
+        public void Stato_letto_dalla_radio()
+        {
+            var radio = new FakeFtdx10 { Mode = '7', Kp = 40, Ks = 28 };
+            using var c = Connect(radio);
+            Assert.Equal("FTDX10", c.Device);
+            Assert.Equal(14_025_000, c.FreqA);
+            Assert.True(c.IsCw);
+            Assert.True(c.IsCwLower);
+            Assert.Equal(700, c.CwPitchHz);
+            Assert.Equal(28, c.CwMacrosSpeed);
+            Assert.True(radio.Has("AI0"));
+
+            // la manopola gira: il programma lo vede al giro successivo
+            radio.FA = 7_012_340;
+            Wait(() => c.FreqA == 7_012_340);
+        }
+
+        [Fact]
+        public void Comandi_alla_radio()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            Assert.True(c.SetFreqAAsync(14_030_500).Result);
+            Assert.Equal(14_030_500, radio.FA);
+            c.SetFreqBAsync(14_031_000).Wait();
+            c.SetSplitAsync(true).Wait();
+            Assert.True(radio.Split);
+            Assert.Equal(14_031_000, radio.FB);
+            c.SetCwMacrosSpeedAsync(32).Wait();
+            Assert.Equal(32, radio.Ks);
+            c.SetXitAsync(true, -40).Wait();
+            Assert.True(radio.Has("RD0040"));
+            Assert.True(radio.Xt);
+            c.SetModulationAsync("usb").Wait();
+            Assert.Equal('2', radio.Mode);
+        }
+
+        [Fact]
+        public void Radio_muta_si_riapre()
+        {
+            var radio = new FakeFtdx10();
+            var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20, ReplyTimeout = TimeSpan.FromMilliseconds(200) };
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            using (c)
+            {
+                c.Start();
+                Wait(() => c.Ready);
+                radio.Mute = true;
+                Wait(() => !c.Ready);
+                lock (log) Assert.Contains(log, l => l.Contains("CAT RATE"));
+            }
+        }
+
+        [Fact]
+        public void CW_con_il_keyer_della_radio()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            using var c = Connect(radio);
+            var echo = new StringBuilder();
+            var empty = new ManualResetEventSlim();
+            c.CwMonitor += ch => { lock (echo) echo.Append(ch); };
+            c.CwQueueEmpty += () => empty.Set();
+            Assert.True(c.SendCwAsync("tu 5nn |bt|").Result);
+            Assert.True(empty.Wait(5000));
+            Assert.True(radio.Has("KM1TU 5NN =}"));
+            Assert.True(radio.Has("KY6"));
+            lock (echo) Assert.Equal("TU5NNBT", echo.ToString());
+        }
+
+        [Fact]
+        public void Memoria_del_keyer_rimessa_dopo_la_trasmissione()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            radio.Memories[2] = "UR 5NN 5NN TU";
+            using var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20, KeyerMemory = 3 };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SendCwAsync("TEST").Wait();
+            Assert.True(empty.Wait(5000));
+            Assert.True(radio.Has("KM3"));          // letta prima
+            Assert.True(radio.Has("KM3TEST}"));     // usata
+            Assert.True(radio.Has("KY8"));
+            Assert.False(radio.Has("KM1TEST}"));    // la memoria 1 non si tocca
+            Wait(() => radio.Memories[2] == "UR 5NN 5NN TU");
+            Assert.True(radio.Has("KM3" + "UR 5NN 5NN TU".PadRight(50)));   // rimessa byte per byte, con gli spazi
+            Assert.Equal("", radio.Memories[0]);
+        }
+
+        [Fact]
+        public void Memoria_del_keyer_rimessa_alla_chiusura()
+        {
+            var radio = new FakeFtdx10 { Ks = 5 };   // lento: si chiude mentre trasmette
+            radio.Memories[0] = "CQ CQ DE YO9VA K";
+            var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20 };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            c.SendCwAsync("PARIS PARIS").Wait();
+            Wait(() => radio.Memories[0] == "PARIS PARIS");
+            c.Dispose();
+            Assert.Equal("CQ CQ DE YO9VA K", radio.Memories[0]);
+        }
+
+        [Fact]
+        public void CW_lungo_a_pezzi_di_50()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            using var c = Connect(radio);
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SendCwAsync("CQ CQ CQ DE IZ0JNY IZ0JNY IZ0JNY CQ CQ CQ DE IZ0JNY IZ0JNY K").Wait();
+            Assert.True(empty.Wait(20000));
+            List<string> km;
+            lock (radio.Commands) km = radio.Commands.Where(x => x.StartsWith("KM1") && x.Contains("IZ0JNY")).ToList();
+            Assert.Equal(2, km.Count);
+            Assert.All(km, k => Assert.True(k.Length - 4 <= 50));
+        }
+
+        [Fact]
+        public void CW_con_DTR_tempi_giusti()
+        {
+            var radio = new FakeFtdx10 { Ks = 30 };   // punto di 40 ms
+            var key = new FakeKey();
+            using var c = Connect(radio, key);
+            Assert.True(c.KeyLineActive);
+            c.SetCwMacrosDelayAsync(0).Wait();
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            var echo = new StringBuilder();
+            c.CwMonitor += ch => { lock (echo) echo.Append(ch); };
+            c.SendCwAsync("TE").Wait();
+            Assert.True(empty.Wait(5000));
+            lock (echo) Assert.Equal("TE", echo.ToString());
+            // PTT via CAT prima e dopo
+            Assert.True(radio.Has("TX1"));
+            Assert.True(radio.Has("TX0"));
+            List<(bool down, double ms)> e;
+            lock (key.Edges) e = key.Edges.ToList();
+            // T: giù 3 punti, su 3; E: giù 1 punto, su 3
+            Assert.True(e[0].down); Assert.False(e[1].down); Assert.True(e[2].down); Assert.False(e[3].down);
+            // tempi contati dall'inizio (il keyer recupera i ritardi, non li somma): linea 120 ms, pausa 120 ms, punto 40 ms
+            Assert.InRange(e[1].ms - e[0].ms, 115, 160);
+            Assert.InRange(e[2].ms - e[0].ms, 235, 280);
+            Assert.InRange(e[3].ms - e[0].ms, 275, 320);
+        }
+
+        [Fact]
+        public void Stop_ferma_subito()
+        {
+            var radio = new FakeFtdx10 { Ks = 10 };
+            var key = new FakeKey();
+            using var c = Connect(radio, key);
+            c.SetCwMacrosDelayAsync(0).Wait();
+            c.SendCwAsync("CQ CQ CQ CQ CQ").Wait();
+            Thread.Sleep(300);
+            c.StopCwAsync().Wait();
+            Thread.Sleep(300);
+            lock (key.Edges) Assert.False(key.Edges[^1].down);
+            Assert.False(radio.Tx);
+        }
+
+        // ---------------------------------------------------------------- SDR sul tap RF
+
+        [Fact]
+        public void IQ_dell_SDR_con_centro_fisso()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 14_040_000, -150);
+            var got = new List<(int pairs, int rate, long center)>();
+            c.IqData += (_, n, r, ctr) => { lock (got) got.Add((n, r, ctr)); };
+            c.StartIqAsync(96000).Wait();
+            Assert.True(iq.Running);
+            Assert.Equal(96000, iq.Rate);
+            iq.Push(512);
+            lock (got) Assert.Equal((512, 96000, 14_039_850L), got.Single());
+            c.StopIqAsync().Wait();
+            Assert.True(iq.Disposed);
+        }
+
+        [Fact]
+        public void IQ_centro_uguale_al_VFO_A()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 0, 0);
+            long center = 0;
+            c.IqData += (_, _, _, ctr) => center = ctr;
+            c.StartIqAsync(48000).Wait();
+            iq.Push(64);
+            Assert.Equal(14_025_000, center);
+            radio.FA = 14_031_000;
+            Wait(() => c.FreqA == 14_031_000);
+            iq.Push(64);
+            Assert.Equal(14_031_000, center);
+        }
+
+        [Fact]
+        public void IQ_avvisa_se_la_radio_esce_dalla_banda_dell_SDR()
+        {
+            var radio = new FakeFtdx10 { FA = 7_020_000 };
+            var c = new YaesuClient(() => radio, null, null, "TEST") { PollMs = 20 };
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            var iq = new FakeIq();
+            c.UseSdr(rate => { iq.Rate = rate; return iq; }, 14_040_000, 0);
+            using (c)
+            {
+                c.StartIqAsync(96000).Wait();   // prima del collegamento: si apre appena la radio risponde
+                c.Start();
+                Wait(() => c.Ready && iq.Running);
+                iq.Push(64);
+                iq.Push(64);
+                lock (log) Assert.Single(log, l => l.Contains("VFO A"));
+            }
+        }
+
+        [Fact]
+        public void Senza_SDR_niente_IQ()
+        {
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            c.StartIqAsync(96000).Wait();
+            lock (log) Assert.Contains(log, l => l.Contains("IQ"));
+        }
+
+        [Fact]
+        public void Skimmer_dal_tap_RF_frequenza_giusta()
+        {
+            // stazione CW 1,2 kHz sopra il centro dell'SDR (14 040 kHz), con correzione di +50 Hz
+            const int rate = 48000;
+            var buf = new float[rate * 14 * 2];
+            new HfSunSdr.Morse.MorseSynth { SampleRate = rate, Wpm = 24, Amplitude = 0.1, Seed = 3, LeadInMs = 300 }
+                .AddToIq(buf, "VVV CQ DE YO3ABC YO3ABC K CQ DE YO3ABC K", 1200, 500);
+            HfSunSdr.Morse.MorseSynth.AddNoise(buf, rate, 0.1, 10);
+
+            var radio = new FakeFtdx10();
+            using var c = Connect(radio);
+            var iq = new FakeIq();
+            c.UseSdr(r => { iq.Rate = r; return iq; }, 14_040_000, 50);
+            HfSunSdr.Dsp.Skimmer? sk = null;
+            c.IqData += (x, n, r, center) =>
+            {
+                sk ??= new HfSunSdr.Dsp.Skimmer(r) { CenterHz = center };
+                sk.Process(x.AsSpan(0, 2 * n), n);
+            };
+            c.StartIqAsync(rate).Wait();
+            var block = new float[960 * 2];
+            for (int i = 0; i + 960 <= buf.Length / 2; i += 960)
+            {
+                Array.Copy(buf, 2 * i, block, 0, block.Length);
+                iq.Push(block, 960);
+            }
+            Assert.NotNull(sk);
+            var best = sk!.Channels.Where(ch => ch.Text.Contains("YO3ABC")).OrderBy(ch => Math.Abs(ch.FrequencyHz - 14_041_250)).FirstOrDefault();
+            Assert.NotNull(best);
+            Assert.InRange(best!.FrequencyHz, 14_041_250 - 60, 14_041_250 + 60);
+        }
+
+        // ---------------------------------------------------------------- OmniRig
+
+        private sealed class FakeOmniRig : IOmniRig
+        {
+            public int Status { get; set; } = OmniRigLink.ST_ONLINE;
+            public string StatusStr => Status == OmniRigLink.ST_ONLINE ? "On-line" : "Port is not available";
+            public string RigType { get; set; } = "FTDX-10";
+            public int Freq => FreqA;
+            public int FreqA { get; set; } = 7_012_000;
+            public int FreqB { get; set; } = 7_013_000;
+            public int Mode { get; set; } = OmniRigLink.PM_CW_U;
+            public int Split { get; set; } = OmniRigLink.PM_SPLITOFF;
+            public int Tx { get; set; } = OmniRigLink.PM_RX;
+            public int Pitch { get; set; } = 650;
+            public readonly List<string> Custom = new();
+            public void SendCustomCommand(string command) { lock (Custom) Custom.Add(command); }
+        }
+
+        [Fact]
+        public void OmniRig_risponde_come_la_radio()
+        {
+            var rig = new FakeOmniRig();
+            var link = new OmniRigLink(rig, 1);
+            var got = new StringBuilder();
+            link.Received += r => got.Append(r);
+            link.Write("AI0;ID;FA;FB;MD0;TX;ST;KP;KS;");
+            Assert.Equal("ID0761;FA007012000;FB007013000;MD03;TX0;ST0;KP35;", got.ToString());
+            Assert.Empty(rig.Custom);   // AI0 non va alla radio: OmniRig la legge per conto suo
+
+            link.Write("FA014025000;MD07;ST1;TX1;KS028;KM1CQ TEST};KY6;");
+            Assert.Equal(14_025_000, rig.FreqA);
+            Assert.Equal(OmniRigLink.PM_CW_L, rig.Mode);
+            Assert.Equal(OmniRigLink.PM_SPLITON, rig.Split);
+            Assert.Equal(OmniRigLink.PM_TX, rig.Tx);
+            Assert.Equal(new[] { "KS028;", "KM1CQ TEST};", "KY6;" }, rig.Custom);
+            got.Clear();
+            link.Write("KS;");
+            Assert.Equal("KS028;", got.ToString());
+        }
+
+        [Fact]
+        public void FTDX10_attraverso_OmniRig()
+        {
+            var rig = new FakeOmniRig { Mode = OmniRigLink.PM_CW_L };
+            using var c = new YaesuClient(() => new OmniRigLink(rig, 2), null, null, "OmniRig Rig2") { PollMs = 20 };
+            c.Start();
+            Wait(() => c.Ready && c.Device == "FTDX10" && c.CwPitchHz == 650);
+            Assert.True(c.IsCwLower);
+            Assert.Equal(7_012_000, c.FreqA);
+            rig.FreqA = 7_021_500;   // CW Skimmer o SDRuno cambiano frequenza attraverso OmniRig
+            Wait(() => c.FreqA == 7_021_500);
+            c.SetFreqAAsync(7_030_000).Wait();
+            Assert.Equal(7_030_000, rig.FreqA);
+
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SetCwMacrosSpeedAsync(60).Wait();
+            c.SendCwAsync("TU").Wait();
+            Assert.True(empty.Wait(5000));
+            lock (rig.Custom) Assert.Contains("KM1TU};", rig.Custom);
+        }
+
+        [Fact]
+        public void OmniRig_senza_radio_dice_perche()
+        {
+            var rig = new FakeOmniRig { Status = 2 };
+            var c = new YaesuClient(() => new OmniRigLink(rig, 1), null, null, "OmniRig Rig1") { PollMs = 20, ReplyTimeout = TimeSpan.FromMilliseconds(200) };
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            using (c)
+            {
+                c.Start();
+                Wait(() => { lock (log) return log.Any(l => l.Contains("Port is not available")); });
+                Assert.False(c.Ready);
+            }
+        }
+
+        // ---------------------------------------------------------------- KEY e PTT su DTR/RTS
+
+        private static List<string> SendWithKey(FakeFtdx10 radio, FakeKey key, PttMode ptt, string text)
+        {
+            using var c = new YaesuClient(() => radio, () => key, null, "TEST") { PollMs = 20, Ptt = ptt };
+            c.Start();
+            Wait(() => c.Ready && c.CwMacrosSpeed > 0);
+            c.SetCwMacrosDelayAsync(20).Wait();
+            var empty = new ManualResetEventSlim();
+            c.CwQueueEmpty += () => empty.Set();
+            c.SendCwAsync(text).Wait();
+            Assert.True(empty.Wait(5000));
+            lock (key.Edges) return key.Events.ToList();
+        }
+
+        [Fact]
+        public void PTT_sull_altra_linea()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey { PttLine = true };
+            var ev = SendWithKey(radio, key, PttMode.Rts, "E");
+            // PTT prima del primo segno, tolto dopo l'ultimo
+            Assert.Equal("P1", ev.First());
+            Assert.Equal("K1", ev[1]);
+            Assert.Equal("P0", ev.Last());
+            Assert.Equal("K0", ev[^2]);
+            Assert.False(radio.Has("TX1"));   // niente PTT via CAT
+        }
+
+        [Fact]
+        public void PTT_nessuno_solo_break_in()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey();
+            var ev = SendWithKey(radio, key, PttMode.None, "E");
+            Assert.DoesNotContain("P1", ev);
+            Assert.False(radio.Has("TX1"));
+            Assert.Contains("K1", ev);
+        }
+
+        [Fact]
+        public void PTT_via_CAT()
+        {
+            var radio = new FakeFtdx10 { Ks = 60 };
+            var key = new FakeKey();
+            SendWithKey(radio, key, PttMode.Cat, "E");
+            Assert.True(radio.Has("TX1"));
+            Assert.True(radio.Has("TX0"));
+        }
+
+        [Fact]
+        public void KEY_e_PTT_non_sulla_stessa_linea()
+        {
+            Assert.Throws<ArgumentException>(() => new SerialKeyLine("COM99", useRts: true, ptt: PttMode.Rts));
+            Assert.Throws<ArgumentException>(() => new SerialKeyLine("COM99", useRts: false, ptt: PttMode.Dtr));
+        }
+
+        // ---------------------------------------------------------------- nomi delle porte
+
+        [Fact]
+        public void Nomi_delle_porte_del_CP2105()
+        {
+            Assert.Equal("Silicon Labs CP2105 Dual USB to UART Bridge Controller Enhanced COM Port",
+                ComPorts.Describe("usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if00-port0"));
+            Assert.Equal("Silicon Labs CP2105 Dual USB to UART Bridge Controller Standard COM Port",
+                ComPorts.Describe("usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if01-port0"));
+            Assert.Equal("FTDI FT232R USB UART (if00)", ComPorts.Describe("usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0"));
+            var p = new ComPortInfo("COM6", "Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port");
+            Assert.True(p.IsStandard);
+            Assert.False(p.IsEnhanced);
+            Assert.Equal("COM6 – Silicon Labs Dual CP2105 USB to UART Bridge: Standard COM Port", p.ToString());
+            Assert.Equal("COM7", new ComPortInfo("COM7", "").ToString());
+        }
+
+        [Fact]
+        public void Porte_lette_da_by_id()
+        {
+            if (OperatingSystem.IsWindows()) return;
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "byid-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                System.IO.File.CreateSymbolicLink(System.IO.Path.Combine(dir, "usb-Silicon_Labs_CP2105_Dual_USB_to_UART_Bridge_Controller_01A2B3C4-if01-port0"), "../../ttyUSB1");
+                var names = new Dictionary<string, string>();
+                ComPorts.FromById(names, dir);
+                var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "../../ttyUSB1"));
+                Assert.Contains("Standard COM Port", names[full]);
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
+
+        // ---------------------------------------------------------------- SDRplay accordato dal programma
+
+        private sealed class FakeRsp : ITunableIqSource
+        {
+            public event Action<float[], int, int>? Iq;
+            public string Name => "SDRplay RSP1A TEST";
+            public long CenterHz { get; private set; }
+            public int SampleRate { get; init; } = 96000;
+            public readonly List<long> Tuned = new();
+            public bool Running;
+            public void Tune(long hz) { lock (Tuned) Tuned.Add(hz); CenterHz = hz; }
+            public void Start() => Running = true;
+            public void Stop() => Running = false;
+            public void Dispose() { }
+            public void Push() => Iq?.Invoke(new float[128], 64, SampleRate);
+        }
+
+        [Fact]
+        public void Centro_segue_la_radio_solo_quando_serve()
+        {
+            // dentro l'80 % centrale non si muove
+            Assert.Equal(14_064_000, YaesuClient.FollowCenter(14_064_000, 14_030_000, 96000));
+            // fuori: VFO un quarto di banda sotto il centro, al kHz
+            Assert.Equal(14_049_000, YaesuClient.FollowCenter(14_064_000, 14_025_000, 96000));
+            Assert.Equal(7_036_000, YaesuClient.FollowCenter(0, 7_012_000, 96000));
+            Assert.Equal(7_060_000, YaesuClient.FollowCenter(0, 7_012_000, 192000));
+            Assert.Equal(0, YaesuClient.FollowCenter(0, 0, 96000));
+        }
+
+        [Fact]
+        public void SDRplay_accordato_sulla_frequenza_della_radio()
+        {
+            var radio = new FakeFtdx10 { FA = 7_012_000 };
+            using var c = Connect(radio);
+            var rsp = new FakeRsp();
+            c.UseSdr(_ => rsp, 0, 0);
+            long center = 0;
+            c.IqData += (_, _, _, ctr) => center = ctr;
+            c.StartIqAsync(96000).Wait();
+            Assert.True(rsp.Running);
+            Assert.Equal(7_036_000, rsp.CenterHz);
+            rsp.Push();
+            Assert.Equal(7_036_000, center);
+
+            // manopola nella banda: l'SDR resta dov'è (lo skimmer non perde l'elenco)
+            radio.FA = 7_030_000;
+            Wait(() => c.FreqA == 7_030_000);
+            Assert.Equal(7_036_000, rsp.CenterHz);
+
+            // cambio di banda sulla radio: l'SDR la segue da solo
+            radio.FA = 14_025_000;
+            Wait(() => rsp.CenterHz == 14_049_000);
+            rsp.Push();
+            Assert.Equal(14_049_000, center);
+            lock (rsp.Tuned) Assert.Equal(2, rsp.Tuned.Count);
+        }
+
+        [Fact]
+        public void Mezza_banda_lascia_passare_e_taglia()
+        {
+            static double OutDb(double fHz)
+            {
+                const int rate = 96000, n = 9600;
+                var x = new float[2 * n];
+                for (int i = 0; i < n; i++) { double ph = 2 * Math.PI * fHz * i / rate; x[2 * i] = (float)Math.Cos(ph); x[2 * i + 1] = (float)Math.Sin(ph); }
+                var d = new HfSunSdr.Sdr.HalfbandDecimator();
+                int m = d.Process(x, n);
+                Assert.Equal(n / 2, m);
+                double p = 0; int k = 0;
+                for (int i = m / 2; i < m; i++, k++) p += x[2 * i] * x[2 * i] + x[2 * i + 1] * x[2 * i + 1];
+                return 10 * Math.Log10(p / k);
+            }
+            Assert.InRange(OutDb(5000), -0.5, 0.5);      // in banda (±24 kHz a 48 kHz)
+            Assert.InRange(OutDb(-15000), -0.5, 0.5);
+            Assert.True(OutDb(38000) < -40);             // fuori: si ripiegherebbe a -10 kHz
+            Assert.True(OutDb(-40000) < -40);
+        }
+    }
+}

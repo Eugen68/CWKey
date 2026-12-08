@@ -33,7 +33,11 @@ namespace HfSunSdr.Cli
 
   sunkey-cli bench-skimmer [--rate 192000] [--stations 100] [--seconds 20] [--snr 10]
       prova di velocità dello skimmer: stazioni sintetiche su tutta la banda IQ, tempo di calcolo
-      rispetto al tempo reale e quante stazioni sono state decodificate";
+      rispetto al tempo reale e quante stazioni sono state decodificate
+
+  sunkey-cli rsp-test [--freq 14040000] [--rate 96000] [--seconds 20] [--lna 3] [--gr 40] [--ppm 0]
+      prova di un ricevitore SDRplay con la SDRplay API (SDRuno chiuso): valori letti dalla API,
+      campioni al secondo, livello, cambio di frequenza e quello che lo skimmer decodifica";
 
         public static int Main(string[] args)
         {
@@ -51,6 +55,7 @@ namespace HfSunSdr.Cli
                     case "deepcw": return DeepDecode(args[1], opt);
                     case "bench-hard": return BenchHard(opt);
                     case "probe": return Probe(opt);
+                    case "rsp-test": return RspTest(opt);
                     case "passband":
                         {
                             var x = new MorseSynth { Wpm = 24, SnrDb = D(opt, "snr", 8), PitchHz = 640, Seed = 2 }.Generate("CQ CQ DE IK0ABC IK0ABC K CQ CQ DE IK0ABC IK0ABC K");
@@ -270,6 +275,62 @@ namespace HfSunSdr.Cli
             }
             Console.WriteLine($"classico + DeepCW: {deepMs / 1000:0.0} s di calcolo per {deepSec:0} s di audio ({deepMs / 10 / deepSec:0.0} % di un core)");
             return 0;
+        }
+
+        private static int RspTest(Dictionary<string, string> o)
+        {
+            long freq = (long)D(o, "freq", 14_040_000);
+            int rate = (int)D(o, "rate", 96000);
+            double seconds = D(o, "seconds", 20);
+            var opt = new HfSunSdr.Sdr.RspOptions { Lna = (int)D(o, "lna", 3), GainReductionDb = (int)D(o, "gr", 40), Ppm = D(o, "ppm", 0) };
+            using var rsp = new HfSunSdr.Sdr.RspIqSource(rate, freq, opt);
+            rsp.Log += l => Console.WriteLine("  " + l);
+            Console.WriteLine(rsp.Describe());
+            if (!rsp.LayoutLooksRight(out var why)) { Console.WriteLine($"STRUTTURE NON ATTESE: {why}"); return 3; }
+            Console.WriteLine("Strutture della API: valori plausibili");
+
+            var sk = new Skimmer(rsp.SampleRate) { CenterHz = freq };
+            long got = 0; double power = 0; int clipped = 0;
+            var gate = new object();
+            rsp.Iq += (x, n, r) =>
+            {
+                lock (gate)
+                {
+                    got += n;
+                    float peak = 0;
+                    for (int i = 0; i < 2 * n; i++) { power += x[i] * x[i]; peak = Math.Max(peak, Math.Abs(x[i])); }
+                    if (peak > 0.99f) clipped++;
+                    sk.Process(x.AsSpan(0, 2 * n), n);
+                }
+            };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            rsp.Start();
+            // a metà prova si sposta di 1 kHz: la frequenza deve cambiare senza fermare il flusso
+            bool moved = false;
+            while (sw.Elapsed.TotalSeconds < seconds)
+            {
+                Thread.Sleep(1000);
+                lock (gate)
+                {
+                    double el = sw.Elapsed.TotalSeconds;
+                    Console.WriteLine($"{el,5:0} s  {got / el,8:0} campioni/s (attesi {rsp.SampleRate})  livello {10 * Math.Log10(power / Math.Max(1, 2 * got) + 1e-20),6:0.0} dBFS  blocchi saturi {clipped}  canali {sk.ChannelCount}");
+                }
+                if (!moved && sw.Elapsed.TotalSeconds > seconds / 2)
+                {
+                    moved = true;
+                    rsp.Tune(freq + 1000);
+                    lock (gate) { sk.Clear(); sk.SetCenter(freq + 1000); }
+                    Console.WriteLine($"  Tune {freq + 1000} Hz");
+                }
+            }
+            rsp.Stop();
+            lock (gate)
+            {
+                Console.WriteLine($"Campioni: {got} in {sw.Elapsed.TotalSeconds:0.0} s = {got / sw.Elapsed.TotalSeconds:0}/s");
+                foreach (var c in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(System.Linq.Enumerable.Where(sk.Channels, c => c.CharCount > 2), c => c.CharCount), 30))
+                    Console.WriteLine($"{c.FrequencyHz / 1000.0,10:0.00} kHz {c.Wpm,4:0} WPM  {c.Text}");
+            }
+            return got > 0 ? 0 : 4;
         }
 
         private static int Probe(Dictionary<string, string> o)

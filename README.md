@@ -4,7 +4,7 @@
 
 # HF-Sun-SDR · CWKey
 
-*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI and for FlexRadio 6000/8000 series via the SmartSDR API, for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
+*English: CWKey (formerly SunKey) is a lightweight CW decoder, skimmer and keyer for SunSDR via TCI, for FlexRadio 6000/8000 series via the SmartSDR API and for the Yaesu FTDX10 via USB CAT (decoder and keyer; skimmer with an SDR on the RF tap sending IQ through a virtual audio cable), for Windows, Linux and macOS, with an Italian/English interface. See the [English manual](docs/MANUAL.md).*
 
 Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **ExpertSDR3**), collegato alla radio con il **TCI**, e per i **FlexRadio serie 6000 e 8000** (FLEX-6400/6500/6600/6700, FLEX-8400/8600, Aurora) con l'**API di SmartSDR** v3/v4: niente cavi audio, niente schede virtuali. La radio si sceglie in ⚙ › Radio. Prima si chiamava **SunKey**. Scritto in C# con .NET 8 e Avalonia, per Windows, Linux e macOS.
 
@@ -17,6 +17,19 @@ Decodificatore, skimmer e keyer CW per **SunSDR2 DX** (e le altre radio con **Ex
 - Skimmer: flusso `dax_iq` del panorama della slice a 48/96/192 kHz. Spot e 599 sul panorama di SmartSDR (`spot add`). L'XIT/split è l'XIT della slice (±99,999 kHz).
 - Il ritardo PTT → CW è il TX Delay di SmartSDR e CWKey non lo cambia.
 - Provato su un FLEX-8600. Su Windows, con la rete impostata come «Pubblica», il firewall può bloccare audio e IQ in arrivo dalla radio: aggiungi CWKey alle app consentite (Rete privata e pubblica).
+
+### Yaesu FTDX10 (CAT sul cavo USB)
+
+- Un solo cavo USB tra radio e PC: il FTDX10 si presenta come due porte COM (CP2105: **Enhanced** e **Standard**) e una scheda audio **USB Audio CODEC**. In ⚙ › Radio scegli «Yaesu FTDX10», la porta CAT (Enhanced) e la stessa velocità del menu della radio **CAT RATE**.
+- **OmniRig** (Windows): in ⚙ › Radio › CAT scegli «OmniRig Rig1» o «Rig2» invece della porta COM. OmniRig tiene la porta della radio e la divide con CW Skimmer, SDRuno, il log e CWKey (FTDX10 → OmniRig → CW Skimmer / SDRuno / CWKey). Frequenza, modo, split, TX e pitch arrivano dalle proprietà di OmniRig; velocità e memoria del keyer e XIT passano alla radio con i comandi CAT di OmniRig (SendCustomCommand). La manipolazione DTR/RTS resta sulla porta Standard, che OmniRig non usa.
+- Frequenza, modo (CW-U/CW-L), split, TX, velocità del keyer (KS) e pitch CW (KP) si leggono dalla radio ogni 200 ms; il clic sulla cascata e l'XIT/split muovono VFO A e VFO B.
+- Audio per il decodificatore dalla scheda USB della radio (PortAudio, Windows, Linux e macOS); si può scegliere un'altra scheda in ⚙.
+- Trasmissione CW a scelta: **keyer della radio** via CAT (il testo va nella memoria del keyer a pezzi di 50 caratteri e parte con KY; il break-in della radio va acceso) oppure **DTR/RTS** della porta Standard: CWKey fa il tempo dei segni; **KEY** su DTR o RTS e **PTT** a scelta via CAT (TX1), sull'altra linea della stessa porta (DTR o RTS) o nessuno (solo break-in), con il ritardo PTT → CW. Sulla radio le stesse linee nei menu della porta USB.
+- Le porte COM compaiono con il loro nome (Windows: «Silicon Labs Dual CP2105 … Enhanced / Standard COM Port»; Linux: da /dev/serial/by-id), e la Enhanced è proposta da sola per il CAT.
+- **Skimmer con un SDR sul tap RF**: il FTDX10 non manda IQ al PC, ma se un SDR è collegato al tap RF della radio, il suo programma (HDSDR, SDR Console, SDR#…) manda l'IQ stereo in un cavo audio virtuale (VAC, VB-Cable) come per CW Skimmer. In ⚙ › Radio scegli quella scheda in «IQ dell'SDR» e scrivi il **centro dell'SDR** (il LO, per esempio 14040 kHz; 0 = uguale al VFO A se il programma dell'SDR resta centrato sulla radio) e un'eventuale correzione in Hz. Larghezza 48/96/192 kHz e «Spettro rovesciato» sono quelli dello skimmer. Se cambi banda sulla radio ma non sull'SDR, CWKey lo segnala.
+- **SDRplay diretto (RSP1A, RSP1B, RSPdx…)**: in «IQ dell'SDR» scegli «SDRplay RSP diretto». CWKey apre il ricevitore con la **SDRplay API 3.x** (installata con SDRuno o a parte; la libreria non è dentro CWKey), senza SDRuno né cavo audio virtuale, e lo **accorda da solo** sulla frequenza del FTDX10: resta fermo mentre giri la manopola dentro la banda dello skimmer e si sposta quando ne esci o cambi banda. In ⚙: LNA, riduzione di guadagno, AGC, correzione in ppm e notch broadcast. Il ricevitore può essere aperto da un solo programma per volta (SDRuno chiuso). Prova sul ricevitore: `sunkey-cli rsp-test --freq 14040000` mostra i valori letti dalla API, i campioni al secondo, il livello e quello che lo skimmer decodifica.
+- Non ci sono spot sul panorama della radio.
+- Funziona con lo stesso CAT anche su FTDX101D/MP e FT-710 (non provato). *Da provare sulla radio: i comandi KM/KY del keyer.*
 
 <p>
 <img src="docs/images/skimmer.png" width="420" alt="Skimmer con le frecce dei 599">

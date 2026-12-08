@@ -1,0 +1,336 @@
+// HF-Sun-SDR — decodificatore e keyer CW per SunSDR2 DX via TCI
+// Copyright (C) 2026 IZ0JNY
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using HfSunSdr.Rig;
+
+namespace HfSunSdr.Sdr
+{
+    /// <summary>Impostazioni del ricevitore SDRplay.</summary>
+    public sealed record RspOptions
+    {
+        /// <summary>Stato LNA (0 = massimo guadagno; RSP1A in HF 0…6).</summary>
+        public int Lna { get; init; } = 3;
+        /// <summary>Riduzione di guadagno IF in dB (20…59).</summary>
+        public int GainReductionDb { get; init; } = 40;
+        /// <summary>AGC della API (50 Hz) invece del guadagno fisso.</summary>
+        public bool Agc { get; init; }
+        /// <summary>Correzione del quarzo in ppm.</summary>
+        public double Ppm { get; init; }
+        /// <summary>Filtri notch per le stazioni AM/FM broadcast (RSP1A/RSP1B).</summary>
+        public bool BroadcastNotch { get; init; }
+        /// <summary>Numero di serie del ricevitore (vuoto = il primo trovato).</summary>
+        public string Serial { get; init; } = "";
+    }
+
+    /// <summary>
+    /// IQ direttamente da un ricevitore SDRplay (RSP1A e gli altri RSP) con la SDRplay API 3.x, senza SDRuno né cavo
+    /// audio virtuale. Il ricevitore lavora a 3,072 o 6,144 MHz, la API divide per 32 (96 o 192 kHz) e per 48 kHz
+    /// qui si divide ancora per 2. La frequenza si cambia con <see cref="Tune"/>.
+    /// </summary>
+    public sealed unsafe class RspIqSource : ITunableIqSource
+    {
+        private readonly object _lock = new();
+        private readonly int _outRate;
+        private readonly int _apiRate;
+        private readonly HalfbandDecimator? _half;
+        private readonly RspOptions _opt;
+        private readonly SdrPlayApi.StreamCallback _streamCb;
+        private readonly SdrPlayApi.EventCallback _eventCb;
+        private readonly SdrPlayApi.StreamCallback _streamBCb;
+        private byte* _device;
+        private IntPtr _dev, _params;
+        private bool _open, _selected, _running;
+        private float[] _buf = new float[8192];
+
+        public event Action<float[], int, int>? Iq;
+        public event Action<string>? Log;
+        public string Name { get; private set; } = "SDRplay";
+        public long CenterHz { get; private set; }
+        public float ApiVersion { get; private set; }
+        public int HwVer { get; private set; }
+        public string Serial { get; private set; } = "";
+        public long Samples { get; private set; }
+
+        /// <param name="rate">Frequenza dell'IQ: 48000, 96000 o 192000.</param>
+        public RspIqSource(int rate, long centerHz, RspOptions? options = null)
+        {
+            _opt = options ?? new RspOptions();
+            _outRate = rate >= 192000 ? 192000 : rate >= 96000 ? 96000 : 48000;
+            _apiRate = _outRate == 48000 ? 96000 : _outRate;
+            if (_outRate == 48000) _half = new HalfbandDecimator();
+            CenterHz = centerHz;
+            _streamCb = OnStream;
+            _streamBCb = (_, _, _, _, _, _) => { };
+            _eventCb = OnEvent;
+            Open();
+        }
+
+        public int SampleRate => _outRate;
+
+        private void Open()
+        {
+            try
+            {
+                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Open(), "Open");
+            }
+            catch (DllNotFoundException)
+            {
+                throw new InvalidOperationException(Lang.T("SDRplay API non trovata: installa «SDRplay API 3.x» (sdrplay.com)", "SDRplay API not found: install \"SDRplay API 3.x\" (sdrplay.com)"));
+            }
+            _open = true;
+            try
+            {
+                SdrPlayApi.sdrplay_api_ApiVersion(out float v);
+                ApiVersion = v;
+                _device = (byte*)NativeMemory.AllocZeroed((nuint)(SdrPlayApi.DeviceSize * 16));
+                SdrPlayApi.sdrplay_api_LockDeviceApi();
+                try
+                {
+                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_GetDevices(_device, out uint n, 16), "GetDevices");
+                    if (n == 0) throw new InvalidOperationException(Lang.T("nessun ricevitore SDRplay collegato (o è aperto da un altro programma, per esempio SDRuno)", "no SDRplay receiver connected (or it is open in another program, e.g. SDRuno)"));
+                    int pick = 0;
+                    for (int i = 0; i < n; i++)
+                        if (_opt.Serial.Length > 0 && SerialAt(_device + i * SdrPlayApi.DeviceSize) == _opt.Serial) pick = i;
+                    byte* d = _device + pick * SdrPlayApi.DeviceSize;
+                    if (pick != 0) Buffer.MemoryCopy(d, _device, SdrPlayApi.DeviceSize, SdrPlayApi.DeviceSize);
+                    *(int*)(_device + SdrPlayApi.DevTuner) = SdrPlayApi.TunerA;
+                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_SelectDevice(_device), "SelectDevice");
+                    _selected = true;
+                }
+                finally { SdrPlayApi.sdrplay_api_UnlockDeviceApi(); }
+                HwVer = _device[SdrPlayApi.DevHwVer];
+                Serial = SerialAt(_device);
+                Name = $"SDRplay {SdrPlayApi.Model(HwVer)} {Serial}".Trim();
+                _dev = *(IntPtr*)(_device + SdrPlayApi.DevHandle);
+                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_GetDeviceParams(_dev, out _params), "GetDeviceParams");
+                if (_params == IntPtr.Zero) throw new InvalidOperationException("SDRplay: GetDeviceParams vuoto");
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        private static string SerialAt(byte* d)
+        {
+            int len = 0;
+            while (len < 64 && d[len] != 0) len++;
+            return Encoding.ASCII.GetString(d, len);
+        }
+
+        private byte* DevParams => (byte*)*(IntPtr*)((byte*)_params + SdrPlayApi.ParDevParams);
+        private byte* RxA => (byte*)*(IntPtr*)((byte*)_params + SdrPlayApi.ParRxChannelA);
+
+        /// <summary>Valori letti dalla API prima di cambiarli: servono a controllare che le strutture combacino.</summary>
+        public string Describe()
+        {
+            var dp = DevParams; var rx = RxA;
+            var sb = new StringBuilder();
+            sb.AppendLine($"API {ApiVersion:0.00} (strutture per {SdrPlayApi.ApiVersion:0.00}), {Name}, hwVer {HwVer}");
+            if (dp != null) sb.AppendLine($"devParams: fsHz {*(double*)(dp + SdrPlayApi.DpFsHz):0}  ppm {*(double*)(dp + SdrPlayApi.DpPpm):0.00}  rfNotch {dp[SdrPlayApi.DpRsp1aRfNotch]}  dabNotch {dp[SdrPlayApi.DpRsp1aDabNotch]}");
+            if (rx != null)
+                sb.AppendLine($"rxChannelA: bwType {*(int*)(rx + SdrPlayApi.RxBwType)}  ifType {*(int*)(rx + SdrPlayApi.RxIfType)}  loMode {*(int*)(rx + SdrPlayApi.RxLoMode)}  " +
+                    $"gRdB {*(int*)(rx + SdrPlayApi.RxGainGrdB)}  LNA {rx[SdrPlayApi.RxGainLna]}  rfHz {*(double*)(rx + SdrPlayApi.RxRfHz):0}  " +
+                    $"DC {rx[SdrPlayApi.RxDcEnable]}/{rx[SdrPlayApi.RxIqEnable]}  dec {rx[SdrPlayApi.RxDecEnable]}x{rx[SdrPlayApi.RxDecFactor]}  agc {*(int*)(rx + SdrPlayApi.RxAgcEnable)} {*(int*)(rx + SdrPlayApi.RxAgcSetPoint)} dBfs");
+            return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// Controlla che i valori predefiniti letti abbiano senso (fs di qualche MHz, banda e frequenza plausibili):
+        /// se no le strutture della API installata non sono quelle attese e non si scrive niente.
+        /// </summary>
+        public bool LayoutLooksRight(out string why)
+        {
+            var dp = DevParams; var rx = RxA;
+            why = "";
+            if (dp == null || rx == null) { why = "puntatori vuoti"; return false; }
+            double fs = *(double*)(dp + SdrPlayApi.DpFsHz);
+            double rf = *(double*)(rx + SdrPlayApi.RxRfHz);
+            int bw = *(int*)(rx + SdrPlayApi.RxBwType), ift = *(int*)(rx + SdrPlayApi.RxIfType);
+            int gr = *(int*)(rx + SdrPlayApi.RxGainGrdB);
+            if (!(fs >= 1e6 && fs <= 11e6)) why += $" fsHz={fs}";
+            if (!(rf >= 1e3 && rf <= 2.1e9)) why += $" rfHz={rf}";
+            if (bw is not (200 or 300 or 600 or 1536 or 5000 or 6000 or 7000 or 8000)) why += $" bwType={bw}";
+            if (ift is not (0 or 450 or 1620 or 2048)) why += $" ifType={ift}";
+            if (gr is < 0 or > 80) why += $" gRdB={gr}";
+            why = why.Trim();
+            return why.Length == 0;
+        }
+
+        public void Start()
+        {
+            lock (_lock)
+            {
+                if (_running || _dev == IntPtr.Zero) return;
+                if (!LayoutLooksRight(out var why))
+                    throw new InvalidOperationException($"SDRplay API {ApiVersion:0.00}: strutture diverse da quelle attese ({why})");
+                var dp = DevParams; var rx = RxA;
+                *(double*)(dp + SdrPlayApi.DpFsHz) = _apiRate * 32.0;
+                *(double*)(dp + SdrPlayApi.DpPpm) = _opt.Ppm;
+                if (HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b)
+                {
+                    dp[SdrPlayApi.DpRsp1aRfNotch] = (byte)(_opt.BroadcastNotch ? 1 : 0);
+                    dp[SdrPlayApi.DpRsp1aDabNotch] = (byte)(_opt.BroadcastNotch ? 1 : 0);
+                }
+                *(int*)(rx + SdrPlayApi.RxBwType) = SdrPlayApi.BwType200k;
+                *(int*)(rx + SdrPlayApi.RxIfType) = SdrPlayApi.IfZero;
+                *(double*)(rx + SdrPlayApi.RxRfHz) = CenterHz;
+                rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(_opt.Lna, 0, 9);
+                *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(_opt.GainReductionDb, 20, 59);
+                rx[SdrPlayApi.RxDcEnable] = 1;
+                rx[SdrPlayApi.RxIqEnable] = 1;
+                rx[SdrPlayApi.RxDecEnable] = 1;
+                rx[SdrPlayApi.RxDecFactor] = 32;
+                rx[SdrPlayApi.RxDecWide] = 1;
+                *(int*)(rx + SdrPlayApi.RxAgcEnable) = _opt.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
+                *(int*)(rx + SdrPlayApi.RxAgcSetPoint) = -30;
+
+                var cb = new SdrPlayApi.CallbackFns
+                {
+                    StreamACbFn = Marshal.GetFunctionPointerForDelegate(_streamCb),
+                    StreamBCbFn = Marshal.GetFunctionPointerForDelegate(_streamBCb),
+                    EventCbFn = Marshal.GetFunctionPointerForDelegate(_eventCb),
+                };
+                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Init(_dev, &cb, IntPtr.Zero), "Init");
+                _running = true;
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (!_running) return;
+                _running = false;
+                SdrPlayApi.sdrplay_api_Uninit(_dev);
+            }
+        }
+
+        /// <summary>Sposta il ricevitore (anche mentre lavora).</summary>
+        public void Tune(long hz)
+        {
+            if (hz <= 0) return;
+            lock (_lock)
+            {
+                CenterHz = hz;
+                if (_dev == IntPtr.Zero) return;
+                *(double*)(RxA + SdrPlayApi.RxRfHz) = hz;
+                if (_running)
+                {
+                    int e = SdrPlayApi.sdrplay_api_Update(_dev, SdrPlayApi.TunerA, SdrPlayApi.UpdateTunerFrf, 0);
+                    if (e != 0) Note($"SDRplay: frequenza non cambiata ({SdrPlayApi.Error(e)})");
+                }
+            }
+        }
+
+        private void OnStream(short* xi, short* xq, IntPtr parameters, uint numSamples, uint reset, IntPtr context)
+        {
+            try
+            {
+                int n = (int)numSamples;
+                if (n <= 0) return;
+                if (reset != 0) _half?.Reset();
+                if (_buf.Length < 2 * n) _buf = new float[4 * n];
+                const float k = 1f / 32768f;
+                for (int i = 0; i < n; i++) { _buf[2 * i] = xi[i] * k; _buf[2 * i + 1] = xq[i] * k; }
+                if (_half != null) n = _half.Process(_buf, n);
+                Samples += n;
+                if (n > 0) Iq?.Invoke(_buf, n, _outRate);
+            }
+            catch { }
+        }
+
+        private void OnEvent(int eventId, int tuner, IntPtr parameters, IntPtr context)
+        {
+            try
+            {
+                if (eventId == SdrPlayApi.EventPowerOverloadChange)
+                {
+                    // la API aspetta la conferma, poi continua
+                    SdrPlayApi.sdrplay_api_Update(_dev, SdrPlayApi.TunerA, SdrPlayApi.UpdateCtrlOverloadMsgAck, 0);
+                    Note(Lang.T("SDRplay: segnale troppo forte (sovraccarico): aumenta la riduzione di guadagno o l'LNA", "SDRplay: signal too strong (overload): increase the gain reduction or LNA state"));
+                }
+                else if (eventId == SdrPlayApi.EventDeviceRemoved)
+                    Note(Lang.T("SDRplay: ricevitore scollegato", "SDRplay: receiver unplugged"));
+            }
+            catch { }
+        }
+
+        private DateTime _lastNote;
+        private void Note(string s)
+        {
+            if ((DateTime.UtcNow - _lastNote).TotalSeconds < 10) return;
+            _lastNote = DateTime.UtcNow;
+            try { Log?.Invoke(s); } catch { }
+        }
+
+        public void Dispose()
+        {
+            try { Stop(); } catch { }
+            lock (_lock)
+            {
+                if (_selected && _device != null)
+                {
+                    try { SdrPlayApi.sdrplay_api_LockDeviceApi(); SdrPlayApi.sdrplay_api_ReleaseDevice(_device); SdrPlayApi.sdrplay_api_UnlockDeviceApi(); } catch { }
+                    _selected = false;
+                }
+                if (_open) { try { SdrPlayApi.sdrplay_api_Close(); } catch { } _open = false; }
+                if (_device != null) { NativeMemory.Free(_device); _device = null; }
+                _dev = IntPtr.Zero; _params = IntPtr.Zero;
+            }
+        }
+    }
+
+    /// <summary>Divide per 2 un flusso IQ con un filtro a mezza banda (47 coefficienti, Blackman), senza ripiegare il rumore.</summary>
+    public sealed class HalfbandDecimator
+    {
+        private static readonly float[] Taps = MakeTaps(47);
+        private readonly float[] _hi = new float[Taps.Length * 2], _hq = new float[Taps.Length * 2];
+        private int _pos;
+        private bool _odd;
+
+        private static float[] MakeTaps(int n)
+        {
+            var h = new float[n];
+            int m = n / 2;
+            double sum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int k = i - m;
+                double sinc = k == 0 ? 0.5 : Math.Sin(Math.PI * k / 2) / (Math.PI * k);
+                double w = 0.42 - 0.5 * Math.Cos(2 * Math.PI * i / (n - 1)) + 0.08 * Math.Cos(4 * Math.PI * i / (n - 1));
+                h[i] = (float)(sinc * w);
+                sum += h[i];
+            }
+            for (int i = 0; i < n; i++) h[i] = (float)(h[i] / sum);
+            return h;
+        }
+
+        public void Reset() { Array.Clear(_hi); Array.Clear(_hq); _pos = 0; _odd = false; }
+
+        /// <summary>Filtra e dimezza sul posto: <paramref name="iq"/> ha <paramref name="pairs"/> coppie I/Q; restituisce le coppie rimaste.</summary>
+        public int Process(float[] iq, int pairs)
+        {
+            int n = Taps.Length, outN = 0;
+            for (int i = 0; i < pairs; i++)
+            {
+                // buffer circolare doppio: la finestra è sempre contigua
+                _hi[_pos] = _hi[_pos + n] = iq[2 * i];
+                _hq[_pos] = _hq[_pos + n] = iq[2 * i + 1];
+                _pos = (_pos + 1) % n;
+                _odd = !_odd;
+                if (!_odd) continue;
+                float si = 0, sq = 0;
+                for (int k = 0; k < n; k++) { float t = Taps[k]; si += t * _hi[_pos + k]; sq += t * _hq[_pos + k]; }
+                iq[2 * outN] = si; iq[2 * outN + 1] = sq;
+                outN++;
+            }
+            return outN;
+        }
+    }
+}
