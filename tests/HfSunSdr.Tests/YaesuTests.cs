@@ -19,7 +19,7 @@ namespace HfSunSdr.Tests
             public long FA = 14_025_000, FB = 14_027_000;
             public char Mode = '3';
             public int Ks = 25, Kp = 30;
-            public bool Tx, Split, Xt;
+            public bool Tx, Split, Xt, VfoB;
             public volatile bool Mute;
             public readonly string[] Memories = { "", "", "", "", "" };
             public readonly List<string> Commands = new();
@@ -39,6 +39,7 @@ namespace HfSunSdr.Tests
                         case "FB": if (a.Length > 0) FB = long.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"FB{FB:D9};"); break;
                         case "MD": if (a.Length > 1) Mode = a[1]; else sb.Append($"MD0{Mode};"); break;
                         case "TX": if (a.Length > 0) Tx = a != "0"; else sb.Append(Tx ? "TX1;" : "TX0;"); break;
+                        case "VS": if (a.Length > 0) VfoB = a != "0"; else sb.Append(VfoB ? "VS1;" : "VS0;"); break;
                         case "ST": if (a.Length > 0) Split = a != "0"; else sb.Append(Split ? "ST1;" : "ST0;"); break;
                         case "XT": if (a.Length > 0) Xt = a != "0"; else sb.Append(Xt ? "XT1;" : "XT0;"); break;
                         case "KS": if (a.Length > 0) Ks = int.Parse(a, CultureInfo.InvariantCulture); else sb.Append($"KS{Ks:D3};"); break;
@@ -184,6 +185,31 @@ namespace HfSunSdr.Tests
             // la manopola gira: il programma lo vede al giro successivo
             radio.FA = 7_012_340;
             Wait(() => c.FreqA == 7_012_340);
+        }
+
+        [Fact]
+        public void Segue_il_VFO_in_primo_piano()
+        {
+            var radio = new FakeFtdx10 { FA = 10_118_000, FB = 7_030_000 };
+            using var c = Connect(radio);
+            Assert.Equal(10_118_000, c.FreqA);
+
+            // VFO B in primo piano sulla radio: il programma ascolta il B, l'altro VFO è l'A
+            radio.VfoB = true;
+            Wait(() => c.FreqA == 7_030_000);
+            Assert.True(c.VfoBActive);
+            Assert.Equal(10_118_000, c.FreqB);
+
+            // un clic sullo spettro accorda il VFO che si ascolta, non quello nascosto
+            c.SetFreqAAsync(7_031_500).Wait();
+            Assert.Equal(7_031_500, radio.FB);
+            Assert.Equal(10_118_000, radio.FA);
+            c.SetFreqBAsync(7_032_500).Wait();
+            Assert.Equal(7_032_500, radio.FA);
+
+            radio.VfoB = false;
+            Wait(() => !c.VfoBActive);
+            Assert.Equal(7_032_500, c.FreqA);
         }
 
         [Fact]

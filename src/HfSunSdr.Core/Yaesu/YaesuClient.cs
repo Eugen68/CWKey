@@ -107,8 +107,14 @@ namespace HfSunSdr.Yaesu
         public bool Connected { get; private set; }
         public bool Ready { get; private set; }
         public string Device { get; private set; } = "";
-        public long FreqA { get; private set; }
-        public long FreqB { get; private set; }
+        /// <summary>Frequenza del VFO in primo piano (quello che si ascolta), A o B secondo «VS».</summary>
+        public long FreqA => _vfoB ? _fb : _fa;
+        /// <summary>Frequenza dell'altro VFO (quello della trasmissione in SPLIT).</summary>
+        public long FreqB => _vfoB ? _fa : _fb;
+        /// <summary>Il VFO B è in primo piano sulla radio (risposta «VS1»).</summary>
+        public bool VfoBActive => _vfoB;
+        private long _fa, _fb;
+        private bool _vfoB;
         public string Modulation { get; private set; } = "";
         public bool Trx { get; private set; }
         public bool Split { get; private set; }
@@ -200,7 +206,7 @@ namespace HfSunSdr.Yaesu
                     _memUnreadable = false;
                     Interlocked.Exchange(ref _lastReplyTicks, Environment.TickCount64);
                     // niente informazioni automatiche: si legge tutto a domanda, così l'ordine è certo
-                    Send("AI0;ID;FA;FB;MD0;TX;ST;KS;KP;XT;");
+                    Send("AI0;ID;VS;FA;FB;MD0;TX;ST;KS;KP;XT;");
                     OpenKeyLine();
                     OpenAudio();
                     if (_iqWanted) OpenIq();
@@ -214,7 +220,7 @@ namespace HfSunSdr.Yaesu
                             throw new IOException(Lang.T($"la radio non risponde ({_hint})", $"the radio does not answer ({_hint})"));
                         }
                         // frequenza, modo e TX a ogni giro; il resto ogni secondo
-                        Send(++n % 5 == 0 ? "FA;MD0;TX;FB;ST;KS;KP;XT;" : "FA;MD0;TX;");
+                        Send(++n % 5 == 0 ? "VS;FA;FB;MD0;TX;ST;KS;KP;XT;" : "VS;FA;FB;MD0;TX;");
                         if (n % 25 == 0 && Device.Length == 0) Send("ID;");
                     }
                 }
@@ -339,13 +345,24 @@ namespace HfSunSdr.Yaesu
                         Status = Lang.T($"CAT {_endpoint}: collegato", $"CAT {_endpoint}: connected");
                         Write(Status);
                     }
-                    if (fa == FreqA && !firstReady) return false;
-                    FreqA = fa;
+                    if (fa == _fa && !firstReady) return false;
+                    _fa = fa;
                     FollowRadio();
                     return true;
                 case "FB":
-                    if (!long.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out long fb) || fb == FreqB) return false;
-                    FreqB = fb; return true;
+                    if (!long.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out long fb) || fb == _fb) return false;
+                    _fb = fb;
+                    FollowRadio();
+                    return true;
+                case "VS":
+                    {
+                        // VFO in primo piano: il programma (e l'SDR) segue quello che si ascolta
+                        bool b = p[0] == '1';
+                        if (b == _vfoB) return false;
+                        _vfoB = b;
+                        FollowRadio();
+                        return true;
+                    }
                 case "MD":
                     {
                         if (p.Length < 2) return false;
@@ -399,8 +416,8 @@ namespace HfSunSdr.Yaesu
         public Task<bool> SetFreqAAsync(long hz)
         {
             if (!Connected || hz <= 0) return Task.FromResult(false);
-            FreqA = hz;
-            Send(YaesuCat.SetFreq('A', hz));
+            if (_vfoB) _fb = hz; else _fa = hz;
+            Send(YaesuCat.SetFreq(_vfoB ? 'B' : 'A', hz));
             FollowRadio();
             return Task.FromResult(true);
         }
@@ -408,8 +425,8 @@ namespace HfSunSdr.Yaesu
         public Task<bool> SetFreqBAsync(long hz)
         {
             if (!Connected || hz <= 0) return Task.FromResult(false);
-            FreqB = hz;
-            Send(YaesuCat.SetFreq('B', hz));
+            if (_vfoB) _fa = hz; else _fb = hz;
+            Send(YaesuCat.SetFreq(_vfoB ? 'A' : 'B', hz));
             return Task.FromResult(true);
         }
 
