@@ -214,6 +214,7 @@ namespace HfSunSdr.App
                 Setters = { new Avalonia.Styling.Setter(PaddingProperty, new Thickness(4, 1)), new Avalonia.Styling.Setter(MinHeightProperty, 0.0) }
             });
             if (!double.IsNaN(s.WinX) && !double.IsNaN(s.WinY)) { WindowStartupLocation = WindowStartupLocation.Manual; Position = new PixelPoint((int)s.WinX, (int)s.WinY); }
+            WindowPlaces.Remember(this, "main");   // ogni spostamento o ridimensionamento salvato subito (windows.json)
 
             // ---- riga di stato
             _dot = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(5), Background = Brushes.Gray, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };

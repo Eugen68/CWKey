@@ -142,6 +142,7 @@ namespace HfSunSdr.App
             FontSize = 12;
             CanResize = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowPlaces.Remember(this, "credits");   // posizione e dimensioni di prima
             string ver = AppVersion.ToString(3);
             var p = new StackPanel { Margin = new Thickness(16), Spacing = 6 };
             TextBlock T(string s, double size = 12, FontWeight w = FontWeight.Normal, IBrush? fg = null) =>
@@ -197,6 +198,7 @@ namespace HfSunSdr.App
             Width = 340; SizeToContent = SizeToContent.Height;
             FontSize = 12;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowPlaces.Remember(this, "qso");   // posizione e dimensioni di prima
             var mono = new FontFamily("Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace");
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*"), Margin = new Thickness(12) };
             int row = 0;
@@ -271,6 +273,7 @@ namespace HfSunSdr.App
             FontSize = 15;
             CanResize = false;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowPlaces.Remember(this, "firstrun");   // posizione e dimensioni di prima
             var p = new StackPanel { Margin = new Thickness(16), Spacing = 6 };
             p.Children.Add(new TextBlock { Text = Lang.T("Prima di cominciare, due cose:", "Before you start, two things:", "Antes de empezar, dos cosas:", "Avant de commencer, deux choses :", "Перед началом — две вещи:", "Bevor es losgeht, zwei Dinge:"), FontWeight = FontWeight.SemiBold });
             p.Children.Add(new TextBlock { Text = Lang.T("1. Il tuo nominativo (va nelle macro e nel log)", "1. Your callsign (used in the macros and the log)", "1. Tu indicativo (se usa en las macros y en el log)", "1. Votre indicatif (utilisé dans les macros et le log)", "1. Ваш позывной (для макросов и журнала)", "1. Dein Rufzeichen (für die Makros und das Log)") });
@@ -349,6 +352,7 @@ namespace HfSunSdr.App
             CanResize = false;
             FontSize = 14;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowPlaces.Remember(this, "hunt");   // posizione e dimensioni di prima
             var p = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
             p.Children.Add(new TextBlock { Text = Lang.T("Nominativo del DX da cercare", "Callsign of the DX to hunt", "Indicativo del DX a cazar", "Indicatif du DX à chasser", "Позывной DX для охоты", "Rufzeichen des gesuchten DX"), FontWeight = FontWeight.SemiBold });
             var box = new TextBox { Text = current, FontFamily = new FontFamily("Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"), FontSize = 16 };
@@ -413,6 +417,7 @@ namespace HfSunSdr.App
             CanResize = false;
             FontSize = 13;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            WindowPlaces.Remember(this, "support");   // posizione e dimensioni di prima
             var p = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
             p.Children.Add(Header(this));
             p.Children.Add(Panel(this));
@@ -448,6 +453,7 @@ namespace HfSunSdr.App
             CanResize = false;
             FontSize = 13;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowPlaces.Remember(this, "session");   // posizione e dimensioni di prima
             Topmost = true;   // la copia già aperta di solito è «sempre in primo piano»: questa finestra deve stare sopra
             var p = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
             p.Children.Add(new TextBlock { Text = Lang.T("Aprire un'altra copia di CWKey?", "Open another copy of CWKey?", "¿Abrir otra copia de CWKey?", "Ouvrir une autre copie de CWKey ?", "Открыть ещё одну копию CWKey?", "Eine weitere Kopie von CWKey öffnen?"), FontSize = 16, FontWeight = FontWeight.Bold });
@@ -543,12 +549,16 @@ namespace HfSunSdr.App
         /// <summary>Finestra da aprire dopo la chiusura ("firstrun", "support" o vuoto).</summary>
         public string ShowAfter { get; private set; } = "";
 
+        /// <summary>Le dimensioni sono quelle salvate l'ultima volta: la finestra non cresce più da sola.</summary>
+        private readonly bool _placed;
+
         public SettingsWindow(AppSettings s)
         {
             Title = Lang.T("Impostazioni", "Settings", "Configuración", "Paramètres", "Настройки", "Einstellungen");
             Width = 900; Height = 620;
             FontSize = 14;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            _placed = WindowPlaces.Remember(this, "settings");   // posizione e dimensioni di prima
             // schede: ogni gruppo di impostazioni ha la sua (Stazione, Connessione, Visualizzazione, Decodifica, Skimmer e spot, Log e aggiornamenti)
             var tabs = new TabControl { Margin = new Thickness(6, 4, 6, 0) };
             var grids = new Dictionary<string, (Grid grid, int row)>();
@@ -1128,7 +1138,7 @@ namespace HfSunSdr.App
                 }
                 radio.SelectedIndex = selRadio; catOn.IsChecked = catWas;
                 tabs.SelectedIndex = selTab;
-                if (need > 0)
+                if (need > 0 && !_placed)
                 {
                     double max = (Screens.ScreenFromWindow(this) ?? Screens.Primary) is { } sc ? sc.WorkingArea.Height / sc.Scaling - 40 : 1000;
                     Height = Math.Min(max, Height + need + 8);
