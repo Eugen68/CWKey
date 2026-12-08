@@ -43,7 +43,16 @@ namespace HfSunSdr.Sdr
         private readonly SdrPlayApi.StreamCallback _streamBCb;
         private byte* _device;
         private IntPtr _dev, _params;
-        private bool _open, _selected, _running;
+        private bool _selected, _running;
+
+        /// <summary>
+        /// La SDRplay API si apre una volta sola e resta aperta finché il programma lavora: chiuderla (sdrplay_api_Close)
+        /// e riaprirla subito dopo, come succede a ogni nuovo collegamento con la radio, manda la API 3.08 in
+        /// AccessViolation (non intercettabile, il programma si chiude). Aperture e rilasci passano uno alla volta.
+        /// </summary>
+        private static readonly object ApiLock = new();
+        private static bool _apiOpen;
+        private static float _apiVersion;
         private float[] _buf = new float[8192];
 
         public event Action<float[], int, int>? Iq;
@@ -73,19 +82,27 @@ namespace HfSunSdr.Sdr
 
         private void Open()
         {
+            lock (ApiLock) OpenLocked();
+        }
+
+        private void OpenLocked()
+        {
+            if (!_apiOpen)
+            {
+                try
+                {
+                    SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Open(), "Open");
+                }
+                catch (DllNotFoundException)
+                {
+                    throw new InvalidOperationException(Lang.T("SDRplay API non trovata: installa «SDRplay API 3.x» (sdrplay.com)", "SDRplay API not found: install \"SDRplay API 3.x\" (sdrplay.com)"));
+                }
+                _apiOpen = true;
+                SdrPlayApi.sdrplay_api_ApiVersion(out _apiVersion);
+            }
             try
             {
-                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Open(), "Open");
-            }
-            catch (DllNotFoundException)
-            {
-                throw new InvalidOperationException(Lang.T("SDRplay API non trovata: installa «SDRplay API 3.x» (sdrplay.com)", "SDRplay API not found: install \"SDRplay API 3.x\" (sdrplay.com)"));
-            }
-            _open = true;
-            try
-            {
-                SdrPlayApi.sdrplay_api_ApiVersion(out float v);
-                ApiVersion = v;
+                ApiVersion = _apiVersion;
                 _device = (byte*)NativeMemory.AllocZeroed((nuint)(SdrPlayApi.DeviceSize * 16));
                 SdrPlayApi.sdrplay_api_LockDeviceApi();
                 try
@@ -271,6 +288,8 @@ namespace HfSunSdr.Sdr
 
         public void Dispose()
         {
+            lock (ApiLock)
+            {
             try { Stop(); } catch { }
             lock (_lock)
             {
@@ -279,9 +298,10 @@ namespace HfSunSdr.Sdr
                     try { SdrPlayApi.sdrplay_api_LockDeviceApi(); SdrPlayApi.sdrplay_api_ReleaseDevice(_device); SdrPlayApi.sdrplay_api_UnlockDeviceApi(); } catch { }
                     _selected = false;
                 }
-                if (_open) { try { SdrPlayApi.sdrplay_api_Close(); } catch { } _open = false; }
+                // la API resta aperta (vedi ApiLock): si rilascia solo il ricevitore
                 if (_device != null) { NativeMemory.Free(_device); _device = null; }
                 _dev = IntPtr.Zero; _params = IntPtr.Zero;
+            }
             }
         }
     }
