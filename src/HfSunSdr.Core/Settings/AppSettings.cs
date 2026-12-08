@@ -113,6 +113,8 @@ namespace HfSunSdr.Settings
         /// <summary>Frequenza del flusso IQ per lo skimmer: 48000, 96000 o 192000.</summary>
         public int IqRate { get; set; } = 96000;
         public double SkimmerDetectDb { get; set; } = 5;
+        /// <summary>Secondi che un segnale resta nella lista dello skimmer dopo che ha smesso (niente tono e niente testo nuovo).</summary>
+        public int SkimmerKeepSeconds { get; set; } = 30;
         /// <summary>Versione delle impostazioni salvate (per aggiornare i valori predefiniti cambiati).</summary>
         public int SettingsVersion { get; set; } = 4;
         public bool SkimmerMirror { get; set; }

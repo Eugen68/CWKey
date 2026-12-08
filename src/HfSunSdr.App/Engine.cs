@@ -321,7 +321,7 @@ namespace HfSunSdr.App
             var sk = Skimmer;
             if (sk == null || sk.SampleRate != rate)
             {
-                sk = new Skimmer(rate) { CenterHz = center, DetectDb = Settings.SkimmerDetectDb, Mirror = Settings.SkimmerMirror, DeepModel = Settings.UseDeep ? Model : null, MaxDeepChannels = Settings.SkimmerDeepChannels };
+                sk = new Skimmer(rate) { CenterHz = center, DetectDb = Settings.SkimmerDetectDb, DropAfterSeconds = Math.Clamp(Settings.SkimmerKeepSeconds, 10, 300), Mirror = Settings.SkimmerMirror, DeepModel = Settings.UseDeep ? Model : null, MaxDeepChannels = Settings.SkimmerDeepChannels };
                 // IC-7610: l'IQ ridotto da 1,92 MHz cala negli ultimi kHz dei bordi; lì non si cercano segnali
                 if (Tci is IcomClient) sk.EdgeFraction = 0.10;
                 sk.SpectrumRow += r => LastSkimmerRow = (float[])r.Clone();

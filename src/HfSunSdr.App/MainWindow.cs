@@ -824,7 +824,7 @@ namespace HfSunSdr.App
             _wf.InvalidateVisual();
             ApplyZoom();
             _afc.IsChecked = _s.AutoCenter;
-            if (_engine.Skimmer is { } sk) { sk.DetectDb = _s.SkimmerDetectDb; sk.Mirror = _s.SkimmerMirror; sk.MaxDeepChannels = _s.SkimmerDeepChannels; sk.DeepModel = _s.UseDeep ? _engine.Model : null; }
+            if (_engine.Skimmer is { } sk) { sk.DetectDb = _s.SkimmerDetectDb; sk.DropAfterSeconds = Math.Clamp(_s.SkimmerKeepSeconds, 10, 300); sk.Mirror = _s.SkimmerMirror; sk.MaxDeepChannels = _s.SkimmerDeepChannels; sk.DeepModel = _s.UseDeep ? _engine.Model : null; }
             ApplyLook();
             RefreshMacros();
         }
