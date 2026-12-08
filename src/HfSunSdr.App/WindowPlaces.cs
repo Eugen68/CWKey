@@ -62,7 +62,8 @@ namespace HfSunSdr.App
         public static bool Remember(Window w, string key)
         {
             bool sizeRestored = false;
-            if (Get(key) is { } p)
+            // -32000: Windows mette lì le finestre ridotte a icona; un posto così non si riprende
+            if (Get(key) is { } p && !Minimized(p.X, p.Y))
             {
                 if (p.W >= 200) w.Width = p.W;
                 if (p.H >= 150 && w.SizeToContent == SizeToContent.Manual) { w.Height = p.H; sizeRestored = true; }
@@ -86,13 +87,16 @@ namespace HfSunSdr.App
         private static void Store(Window w, string key)
         {
             var size = w.ClientSize;
-            if (size.Width < 50 || size.Height < 50) return;
+            if (size.Width < 50 || size.Height < 50 || Minimized(w.Position.X, w.Position.Y)) return;
             All[key] = new Place { X = w.Position.X, Y = w.Position.Y, W = Math.Round(size.Width), H = Math.Round(size.Height) };
             // mezzo secondo dopo l'ultimo movimento: un trascinamento non scrive il file cento volte
             _saveTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => SaveNow());
             _saveTimer.Stop();
             _saveTimer.Start();
         }
+
+        /// <summary>Posizione di una finestra ridotta a icona (Windows la sposta a -32000, -32000).</summary>
+        private static bool Minimized(int x, int y) => x <= -10000 || y <= -10000;
 
         private static void SaveNow()
         {

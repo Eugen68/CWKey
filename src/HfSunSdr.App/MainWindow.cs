@@ -214,7 +214,7 @@ namespace HfSunSdr.App
             {
                 Setters = { new Avalonia.Styling.Setter(PaddingProperty, new Thickness(4, 1)), new Avalonia.Styling.Setter(MinHeightProperty, 0.0) }
             });
-            if (!double.IsNaN(s.WinX) && !double.IsNaN(s.WinY)) { WindowStartupLocation = WindowStartupLocation.Manual; Position = new PixelPoint((int)s.WinX, (int)s.WinY); }
+            if (!double.IsNaN(s.WinX) && !double.IsNaN(s.WinY) && s.WinX > -10000 && s.WinY > -10000) { WindowStartupLocation = WindowStartupLocation.Manual; Position = new PixelPoint((int)s.WinX, (int)s.WinY); }
             WindowPlaces.Remember(this, "main");   // ogni spostamento o ridimensionamento salvato subito (windows.json)
 
             // ---- riga di stato
@@ -583,11 +583,18 @@ namespace HfSunSdr.App
             _txWpm = new NumericUpDown { Minimum = 5, Maximum = 60, Value = s.TxWpm, Increment = 1, FormatString = "0", Width = 40, MinWidth = 40, MinHeight = 24, Padding = new Thickness(4, 0), ShowButtonSpinner = false, FontFamily = Mono, HorizontalContentAlignment = HorizontalAlignment.Center };
             ToolTip.SetTip(_txWpm, Lang.T("Velocità di trasmissione in WPM (rotella o frecce su e giù)", "Transmit speed in WPM (wheel or up/down arrows)", "Velocidad de transmisión en WPM (rueda o flechas arriba/abajo)", "Vitesse d'émission en WPM (molette ou flèches haut/bas)", "Скорость передачи в WPM (колесо или стрелки вверх/вниз)", "Sendetempo in WPM (Mausrad oder Pfeile auf/ab)"));
             _txWpm.ValueChanged += (_, _) => _s.TxWpm = (int)(_txWpm.Value ?? 22);
-            _call = new TextBox { Watermark = Lang.T("Nominativo", "Callsign", "Indicativo", "Indicatif", "Позывной", "Rufzeichen"), Text = s.Call, Width = 112, FontFamily = Mono, FontSize = 15, FontWeight = FontWeight.SemiBold, Padding = new Thickness(4, 0), MinHeight = 34, Height = 34,
+            s.Call = "";   // all'avvio il campo è vuoto: il nominativo dell'ultimo QSO non resta lì
+            _call = new TextBox { Watermark = Lang.T("Nominativo", "Callsign", "Indicativo", "Indicatif", "Позывной", "Rufzeichen"), Text = "", Width = 132, FontFamily = Mono, FontSize = 15, FontWeight = FontWeight.SemiBold, Padding = new Thickness(4, 0), MinHeight = 34, Height = 34,
                 VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center };
+            // «✕» a destra nel campo: lo svuota con un clic (si vede solo se c'è scritto qualcosa)
+            var clearCall = new Button { Content = "✕", IsVisible = false, Focusable = false, FontSize = 11, Padding = new Thickness(4, 0), MinHeight = 0, Height = 22, Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, Foreground = Brushes.Gray, Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand) };
+            ToolTip.SetTip(clearCall, Lang.T("Svuota il nominativo", "Clear the callsign", "Borrar el indicativo", "Effacer l'indicatif", "Очистить позывной", "Rufzeichen löschen"));
+            clearCall.Click += (_, _) => { _call.Text = ""; _call.Focus(); };
+            _call.InnerRightContent = clearCall;
             _call.TextChanged += (_, _) =>
             {
                 string c = (_call.Text ?? "").Trim().ToUpperInvariant();
+                clearCall.IsVisible = c.Length > 0;
                 // un nominativo nuovo (non la correzione di quello scritto) fa partire l'ora d'inizio del QSO
                 bool fresh = c.Length > 0 && (_s.Call.Length == 0 || (!c.StartsWith(_s.Call, StringComparison.Ordinal) && !_s.Call.StartsWith(c, StringComparison.Ordinal)));
                 if (fresh) _qsoStart = DateTime.UtcNow;
@@ -685,7 +692,7 @@ namespace HfSunSdr.App
             if (_s.SkimmerOn) ShowTab(1);
             Closing += (_, _) =>
             {
-                _s.WinX = Position.X; _s.WinY = Position.Y; _s.WinW = Width; _s.WinH = Height;
+                if (WindowState == WindowState.Normal && Position.X > -10000) { _s.WinX = Position.X; _s.WinY = Position.Y; _s.WinW = Width; _s.WinH = Height; }   // ridotta a icona: -32000
                 _s.Save();
                 _engine.Dispose();
             };
