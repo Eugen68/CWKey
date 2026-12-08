@@ -478,7 +478,10 @@ namespace HfSunSdr.App
                 cq.Bind(IsVisibleProperty, new Binding("Cq") { Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty });
                 g.Children.Add(cq);
                 g.Children.Add(Cell("Wpm", 5, Brushes.Gray));
-                g.Children.Add(Cell("Text", 6, _textBrush));
+                // testo con i rapporti (599, 5NN, 579…) in grassetto giallo
+                var text = new ReportText { Foreground = _textBrush, TextTrimming = TextTrimming.CharacterEllipsis, [!ReportText.SourceProperty] = new Binding("Text") };
+                Grid.SetColumn(text, 6);
+                g.Children.Add(text);
                 return g;
             });
             list.DoubleTapped += (_, _) => { if (list.SelectedItem is SkimmerRow r) OpenFromSkimmer(r); };
@@ -497,7 +500,7 @@ namespace HfSunSdr.App
             ToolTip.SetTip(_onlyCq, Lang.T("Mostra solo le stazioni che chiamano CQ (o TEST)", "Shows only stations calling CQ (or TEST)", "Muestra solo las estaciones que llaman CQ (o TEST)", "N'affiche que les stations qui appellent CQ (ou TEST)", "Показывает только станции, дающие CQ (или TEST)", "Zeigt nur Stationen, die CQ (oder TEST) rufen"));
             _onlyCq.Click += (_, _) => { _s.SkimOnlyCq = _onlyCq.IsChecked == true; _dirty = true; UpdateSkimmer(); };
             _only599 = new ToggleButton { Content = "599 only", IsChecked = s.SkimOnly599, FontSize = 10, Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 3, 0) };
-            ToolTip.SetTip(_only599, Lang.T("Mostra solo le stazioni che danno un rapporto 599 o 5NN (insieme a «CQ only»: chi chiama CQ o dà il rapporto)", "Shows only stations giving a 599 or 5NN report (together with \"CQ only\": those calling CQ or giving the report)", "Muestra solo las estaciones que dan un reporte 599 o 5NN (junto con «CQ only»: las que llaman CQ o dan el reporte)", "N'affiche que les stations qui donnent un report 599 ou 5NN (avec « CQ only » : celles qui appellent CQ ou donnent le report)", "Показывает только станции, дающие рапорт 599 или 5NN (вместе с «CQ only»: дающие CQ или рапорт)", "Zeigt nur Stationen, die einen 599- oder 5NN-Rapport geben (zusammen mit „CQ only“: CQ-Rufer oder Rapport)"));
+            ToolTip.SetTip(_only599, Lang.T("Mostra solo le stazioni che danno un rapporto RST: 599, 5NN, 579, 57N, 559, 449… (insieme a «CQ only»: chi chiama CQ o dà il rapporto)", "Shows only stations giving an RST report: 599, 5NN, 579, 57N, 559, 449… (together with \"CQ only\": those calling CQ or giving the report)", "Muestra solo las estaciones que dan un reporte RST: 599, 5NN, 579, 57N, 559, 449… (junto con «CQ only»: las que llaman CQ o dan el reporte)", "N'affiche que les stations qui donnent un report RST : 599, 5NN, 579, 57N, 559, 449… (avec « CQ only » : celles qui appellent CQ ou donnent le report)", "Показывает только станции, дающие рапорт RST: 599, 5NN, 579, 57N, 559, 449… (вместе с «CQ only»: дающие CQ или рапорт)", "Zeigt nur Stationen, die einen RST-Rapport geben: 599, 5NN, 579, 57N, 559, 449… (zusammen mit „CQ only“: CQ-Rufer oder Rapport)"));
             _only599.Click += (_, _) => { _s.SkimOnly599 = _only599.IsChecked == true; _dirty = true; UpdateSkimmer(); };
             DockPanel.SetDock(_onlyNew, Dock.Right);
             DockPanel.SetDock(_onlyCq, Dock.Right);
@@ -1948,13 +1951,11 @@ namespace HfSunSdr.App
             return t.Contains("CQ", StringComparison.Ordinal) || t.Contains("TEST", StringComparison.Ordinal);
         }
 
-        /// <summary>La stazione dà un rapporto 599 o 5NN (anche 5NNN, TU5NN…) negli ultimi caratteri decodificati.</summary>
+        /// <summary>La stazione dà un rapporto RST (599, 5NN, 579, 57N, 449…) negli ultimi caratteri decodificati.</summary>
         private static bool Is599Text(string text)
         {
             string t = text.Length > 40 ? text[^40..] : text;
-            foreach (var w in t.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                if (HfSunSdr.Dsp.Skimmer.Is599(w)) return true;
-            return false;
+            return HfSunSdr.Morse.Rst.HasReport(t);
         }
 
         private static string Qrg(long hz) => hz <= 0 ? "—" : (hz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
