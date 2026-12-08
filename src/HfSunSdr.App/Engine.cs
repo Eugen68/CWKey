@@ -306,7 +306,8 @@ namespace HfSunSdr.App
                             string m = Lang.T("SDRplay API Service era fermo: avviato da CWKey", "SDRplay API Service was stopped: started by CWKey");
                             LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
                         }
-                        LogToFile(rsp.Describe());
+                        // i parametri veri si scrivono dopo l'avvio (prima ci sono ancora quelli di serie della API)
+                        rsp.Started += (summary, detail) => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {summary}"); LogToFile(summary); LogToFile(detail); };
                         return rsp;
                     }, 0, 0);
                 }

@@ -64,6 +64,11 @@ namespace HfSunSdr.Sdr
 
         public event Action<float[], int, int>? Iq;
         public event Action<string>? Log;
+        /// <summary>
+        /// Dopo l'avvio: (riga breve per l'operatore, dettaglio dei parametri per il file di registro). I valori sono
+        /// quelli che il ricevitore usa davvero, non quelli di prima dell'avvio.
+        /// </summary>
+        public event Action<string, string>? Started;
         public string Name { get; private set; } = "SDRplay";
         public long CenterHz { get; private set; }
         public float ApiVersion { get; private set; }
@@ -190,6 +195,21 @@ namespace HfSunSdr.Sdr
         private byte* RxA => (byte*)*(IntPtr*)((byte*)_params + SdrPlayApi.ParRxChannelA);
 
         /// <summary>Valori letti dalla API prima di cambiarli: servono a controllare che le strutture combacino.</summary>
+        /// <summary>Attenuazione dell'LNA dell'RSP1A sotto 60 MHz, in dB, per stato 0…6 (dati SDRplay).</summary>
+        private static readonly int[] Rsp1aLnaHfDb = { 0, 6, 12, 18, 37, 42, 61 };
+
+        /// <summary>«LNA 5 (−42 dB) · riduzione di guadagno 40 dB · AGC spento»: quello che il ricevitore usa adesso.</summary>
+        public string GainSummary()
+        {
+            var rx = RxA;
+            if (rx == null) return "";
+            int lna = rx[SdrPlayApi.RxGainLna], gr = *(int*)(rx + SdrPlayApi.RxGainGrdB);
+            bool agc = *(int*)(rx + SdrPlayApi.RxAgcEnable) != SdrPlayApi.AgcDisable;
+            string lnaDb = HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b && CenterHz < 60_000_000 && lna < Rsp1aLnaHfDb.Length ? $" (−{Rsp1aLnaHfDb[lna]} dB)" : "";
+            return Lang.T($"SDRplay: LNA {lna}{lnaDb} · riduzione di guadagno {gr} dB · AGC {(agc ? "acceso" : "spento")}",
+                          $"SDRplay: LNA {lna}{lnaDb} · gain reduction {gr} dB · AGC {(agc ? "on" : "off")}");
+        }
+
         public string Describe()
         {
             var dp = DevParams; var rx = RxA;
@@ -264,6 +284,7 @@ namespace HfSunSdr.Sdr
                 Interlocked.Increment(ref _runningCount);
                 Overloaded = false;
             }
+            try { Started?.Invoke(GainSummary(), Describe()); } catch { }
         }
 
         public void Stop()
