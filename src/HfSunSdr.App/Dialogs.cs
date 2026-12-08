@@ -717,11 +717,17 @@ namespace HfSunSdr.App
             var rspLna = Add(Lang.T("SDRplay: LNA", "SDRplay: LNA"), Num(s.RspLna, 0, 9, 1));
             ToolTip.SetTip(rspLna, Lang.T("Stato LNA: 0 = guadagno massimo; sull'RSP1A in HF da 0 a 6. Con l'antenna in comune con la radio di solito 2–4", "LNA state: 0 = maximum gain; on the RSP1A in HF 0 to 6. With the antenna shared with the radio usually 2–4"));
             var rspGr = Add(Lang.T("SDRplay: riduzione guadagno (dB)", "SDRplay: gain reduction (dB)"), Num(s.RspGainReduction, 20, 59, 1));
+            // sovraccarico dell'SDRplay in diretta: si regola la riduzione di guadagno guardando questa riga
+            var rspOvl = Add(Lang.T("SDRplay: sovraccarico", "SDRplay: overload"), new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold });
+            void ShowOvl() { var (t, c) = RspOverload.Status(); rspOvl.Text = t; rspOvl.Foreground = c; }
+            ShowOvl();
+            var ovlTimer = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(300), Avalonia.Threading.DispatcherPriority.Background, (_, _) => ShowOvl());
+            Closed += (_, _) => ovlTimer.Stop();
             var rspAgc = Add(Lang.T("SDRplay: AGC", "SDRplay: AGC"), new CheckBox { IsChecked = s.RspAgc, Content = Lang.T("guadagno automatico (se no fisso, meglio per lo skimmer)", "automatic gain (otherwise fixed, better for the skimmer)") });
             var rspPpm = Add(Lang.T("SDRplay: correzione (ppm)", "SDRplay: correction (ppm)"), Num(s.RspPpm, -100, 100, 0.1, "0.0"));
             ToolTip.SetTip(rspPpm, Lang.T("Errore del quarzo dell'RSP: se una stazione nota appare spostata di Δ Hz a F MHz, ppm = Δ / F", "RSP crystal error: if a known station appears Δ Hz off at F MHz, ppm = Δ / F"));
             var rspNotch = Add(Lang.T("SDRplay: notch broadcast", "SDRplay: broadcast notch"), new CheckBox { IsChecked = s.RspNotch, Content = Lang.T("filtri AM/FM/DAB dell'RSP1A", "RSP1A AM/FM/DAB filters") });
-            var rspRows = new Control[] { rspLna, rspGr, rspAgc, rspPpm, rspNotch };
+            var rspRows = new Control[] { rspLna, rspGr, rspOvl, rspAgc, rspPpm, rspNotch };
 
             var tciRows = new Control[] { tciHead, host, port, rx };
             var flexRows = new Control[] { flexHead, flexHost, flexPort, slice, dax };

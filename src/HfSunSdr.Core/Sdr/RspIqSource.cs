@@ -5,6 +5,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using HfSunSdr.Rig;
 
 namespace HfSunSdr.Sdr
@@ -63,6 +64,15 @@ namespace HfSunSdr.Sdr
         public int HwVer { get; private set; }
         public string Serial { get; private set; } = "";
         public long Samples { get; private set; }
+
+        // stato del sovraccarico del ricevitore che lavora (statico: c'è un solo SDRplay aperto per volta)
+        private static int _runningCount;
+        /// <summary>Un ricevitore SDRplay sta mandando l'IQ.</summary>
+        public static bool AnyRunning => Volatile.Read(ref _runningCount) > 0;
+        /// <summary>Il ricevitore è in sovraccarico adesso (dalla API: «rilevato» finché non arriva «corretto»).</summary>
+        public static bool Overloaded { get; private set; }
+        /// <summary>Ultimo sovraccarico (rilevato o appena finito), UTC; MinValue se mai.</summary>
+        public static DateTime LastOverloadUtc { get; private set; } = DateTime.MinValue;
 
         /// <param name="rate">Frequenza dell'IQ: 48000, 96000 o 192000.</param>
         public RspIqSource(int rate, long centerHz, RspOptions? options = null)
@@ -215,6 +225,8 @@ namespace HfSunSdr.Sdr
                 };
                 SdrPlayApi.Check(SdrPlayApi.sdrplay_api_Init(_dev, &cb, IntPtr.Zero), "Init");
                 _running = true;
+                Interlocked.Increment(ref _runningCount);
+                Overloaded = false;
             }
         }
 
@@ -224,6 +236,8 @@ namespace HfSunSdr.Sdr
             {
                 if (!_running) return;
                 _running = false;
+                Interlocked.Decrement(ref _runningCount);
+                Overloaded = false;
                 SdrPlayApi.sdrplay_api_Uninit(_dev);
             }
         }
@@ -270,6 +284,11 @@ namespace HfSunSdr.Sdr
                 {
                     // la API aspetta la conferma, poi continua
                     SdrPlayApi.sdrplay_api_Update(_dev, SdrPlayApi.TunerA, SdrPlayApi.UpdateCtrlOverloadMsgAck, 0);
+                    // parametri dell'evento: il primo int dice 0 = sovraccarico rilevato, 1 = corretto
+                    int kind = parameters != IntPtr.Zero ? Marshal.ReadInt32(parameters) : 0;
+                    LastOverloadUtc = DateTime.UtcNow;
+                    Overloaded = kind == 0;
+                    if (kind != 0) return;
                     Note(Lang.T("SDRplay: segnale troppo forte (sovraccarico): aumenta la riduzione di guadagno o l'LNA", "SDRplay: signal too strong (overload): increase the gain reduction or LNA state"));
                 }
                 else if (eventId == SdrPlayApi.EventDeviceRemoved)

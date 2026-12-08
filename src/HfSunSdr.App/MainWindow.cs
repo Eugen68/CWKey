@@ -145,6 +145,7 @@ namespace HfSunSdr.App
         private readonly Panel _decodePanel, _skimPanel;
         private readonly MacroEditor _macroPanel;
         private readonly BandStrip _strip = new() { Height = 64 };
+        private readonly TextBlock _ovl = new() { Text = "OVL", IsVisible = false, Foreground = Brushes.White, Background = Brushes.Red, FontWeight = FontWeight.Bold, FontSize = 10, Padding = new Thickness(4, 1), Margin = new Thickness(2, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly List<(long hz, string call, DateTime utc)> _reports = new();
         // schema dei 599 (spaziatura, direzione, dove ascolterà dopo)
         private readonly HfSunSdr.Spots.Pileup599 _pile = new();
@@ -517,6 +518,10 @@ namespace HfSunSdr.App
                 skBar.Children.Add(b);
             }
             _bwButtons = bwButtons;
+            // «OVL» rosso accanto alle larghezze: l'SDRplay è in sovraccarico (o lo era fino a 3 s fa)
+            DockPanel.SetDock(_ovl, Dock.Left);
+            ToolTip.SetTip(_ovl, Lang.T("SDRplay in sovraccarico: aumenta la riduzione di guadagno o l'LNA in ⚙", "SDRplay overload: increase the gain reduction or LNA state in ⚙"));
+            skBar.Children.Add(_ovl);
             DockPanel.SetDock(_modeHostSkim, Dock.Left);
             _modeHostSkim.Margin = new Thickness(6, 0, 0, 0);
             skBar.Children.Add(_modeHostSkim);
@@ -1301,6 +1306,7 @@ namespace HfSunSdr.App
         private void Tick()
         {
             _ticks++;
+            if (_ticks % 5 == 0) _ovl.IsVisible = RspOverload.Show;
             bool any = false;
             while (_engine.Rows.TryDequeue(out var row)) { _wf.Add(row.row, row.t); any = true; }
             while (_engine.DeepChars.TryDequeue(out var chars)) _wf.AddChars(chars);
