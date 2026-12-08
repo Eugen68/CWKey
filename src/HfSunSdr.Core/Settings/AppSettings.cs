@@ -203,6 +203,8 @@ namespace HfSunSdr.Settings
         public bool BigText { get; set; }
         /// <summary>Skimmer: mostra solo chi chiama CQ / solo i nominativi mai collegati.</summary>
         public bool SkimOnlyCq { get; set; }
+        /// <summary>Skimmer: mostra solo chi dà un rapporto 599 o 5NN (con «CQ only» acceso insieme: l'uno o l'altro).</summary>
+        public bool SkimOnly599 { get; set; }
         public bool SkimOnlyNew { get; set; }
         /// <summary>Modo contest: Invio manda la macro giusta (CQ → scambio → TU e log), il progressivo sale dopo il log.</summary>
         public bool ContestMode { get; set; }

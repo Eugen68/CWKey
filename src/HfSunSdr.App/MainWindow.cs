@@ -153,7 +153,7 @@ namespace HfSunSdr.App
         // nominativi già collegati, dal proprio file .adi (in memoria)
         private readonly HfSunSdr.Logging.WorkedLog _worked = new();
         private readonly SolidColorBrush _newBrush = new(Colors.LawnGreen), _bandBrush = new(Colors.Yellow), _dupeBrush = new(Colors.Gray);
-        private readonly ToggleButton _contest, _b599, _onlyCq, _onlyNew, _pileBtn;
+        private readonly ToggleButton _contest, _b599, _onlyCq, _only599, _onlyNew, _pileBtn;
         // pile-up: riconosciuto dallo skimmer (si spegne da solo un minuto dopo) oppure acceso/spento a mano col tasto
         private bool? _pileManual;
         private HfSunSdr.Spots.PileupInfo? _pileInfo;
@@ -496,10 +496,15 @@ namespace HfSunSdr.App
             _onlyCq = new ToggleButton { Content = "CQ only", IsChecked = s.SkimOnlyCq, FontSize = 10, Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 3, 0) };
             ToolTip.SetTip(_onlyCq, Lang.T("Mostra solo le stazioni che chiamano CQ (o TEST)", "Shows only stations calling CQ (or TEST)", "Muestra solo las estaciones que llaman CQ (o TEST)", "N'affiche que les stations qui appellent CQ (ou TEST)", "Показывает только станции, дающие CQ (или TEST)", "Zeigt nur Stationen, die CQ (oder TEST) rufen"));
             _onlyCq.Click += (_, _) => { _s.SkimOnlyCq = _onlyCq.IsChecked == true; _dirty = true; UpdateSkimmer(); };
+            _only599 = new ToggleButton { Content = "599 only", IsChecked = s.SkimOnly599, FontSize = 10, Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 3, 0) };
+            ToolTip.SetTip(_only599, Lang.T("Mostra solo le stazioni che danno un rapporto 599 o 5NN (insieme a «CQ only»: chi chiama CQ o dà il rapporto)", "Shows only stations giving a 599 or 5NN report (together with \"CQ only\": those calling CQ or giving the report)", "Muestra solo las estaciones que dan un reporte 599 o 5NN (junto con «CQ only»: las que llaman CQ o dan el reporte)", "N'affiche que les stations qui donnent un report 599 ou 5NN (avec « CQ only » : celles qui appellent CQ ou donnent le report)", "Показывает только станции, дающие рапорт 599 или 5NN (вместе с «CQ only»: дающие CQ или рапорт)", "Zeigt nur Stationen, die einen 599- oder 5NN-Rapport geben (zusammen mit „CQ only“: CQ-Rufer oder Rapport)"));
+            _only599.Click += (_, _) => { _s.SkimOnly599 = _only599.IsChecked == true; _dirty = true; UpdateSkimmer(); };
             DockPanel.SetDock(_onlyNew, Dock.Right);
             DockPanel.SetDock(_onlyCq, Dock.Right);
+            DockPanel.SetDock(_only599, Dock.Right);
             skBar.Children.Add(_onlyNew);
             skBar.Children.Add(_onlyCq);
+            skBar.Children.Add(_only599);
             // larghezza di banda dello skimmer: un clic e riparte con la nuova larghezza
             var bwButtons = new List<(ToggleButton b, int rate)>();
             foreach (int rate in new[] { 48000, 96000, 192000 })
@@ -1648,7 +1653,8 @@ namespace HfSunSdr.App
                 }
                 bool isCq = IsCq(text0);
                 // filtri «solo CQ» e «solo nuovi» (i doppi su questa banda spariscono)
-                if (_s.SkimOnlyCq && !isCq) continue;
+                // «CQ only» e «599 only»: con tutti e due accesi basta l'uno o l'altro
+                if ((_s.SkimOnlyCq || _s.SkimOnly599) && !((_s.SkimOnlyCq && isCq) || (_s.SkimOnly599 && Is599Text(text0)))) continue;
                 if (_s.SkimOnlyNew && (call0 == null || _worked.Status(call0, band) == HfSunSdr.Logging.WorkedStatus.Dupe)) continue;
                 seen.Add(c.Id);
                 if (!_rowById.TryGetValue(c.Id, out var r))
@@ -1940,6 +1946,15 @@ namespace HfSunSdr.App
         {
             string t = text.Length > 40 ? text[^40..] : text;
             return t.Contains("CQ", StringComparison.Ordinal) || t.Contains("TEST", StringComparison.Ordinal);
+        }
+
+        /// <summary>La stazione dà un rapporto 599 o 5NN (anche 5NNN, TU5NN…) negli ultimi caratteri decodificati.</summary>
+        private static bool Is599Text(string text)
+        {
+            string t = text.Length > 40 ? text[^40..] : text;
+            foreach (var w in t.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                if (HfSunSdr.Dsp.Skimmer.Is599(w)) return true;
+            return false;
         }
 
         private static string Qrg(long hz) => hz <= 0 ? "—" : (hz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
