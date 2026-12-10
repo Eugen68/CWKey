@@ -87,6 +87,9 @@ namespace HfSunSdr.Sdr
         public static bool AnyRunning => Volatile.Read(ref _runningCount) > 0;
         /// <summary>Il ricevitore è in sovraccarico adesso (dalla API: «rilevato» finché non arriva «corretto»).</summary>
         public static bool Overloaded { get; private set; }
+        private static long _overloadCount;
+        /// <summary>Sovraccarichi rilevati dall'avvio del programma (per l'LNA automatico).</summary>
+        public static long OverloadCount => Interlocked.Read(ref _overloadCount);
         /// <summary>Ultimo sovraccarico (rilevato o appena finito), UTC; MinValue se mai.</summary>
         public static DateTime LastOverloadUtc { get; private set; } = DateTime.MinValue;
 
@@ -425,6 +428,7 @@ namespace HfSunSdr.Sdr
                     LastOverloadUtc = DateTime.UtcNow;
                     Overloaded = kind == 0;
                     if (kind != 0) return;
+                    Interlocked.Increment(ref _overloadCount);
                     Note(Lang.T("SDRplay: segnale troppo forte (sovraccarico): aumenta la riduzione di guadagno o l'LNA", "SDRplay: signal too strong (overload): increase the gain reduction or LNA state"));
                 }
                 else if (eventId == SdrPlayApi.EventDeviceRemoved)

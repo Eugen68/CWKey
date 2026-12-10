@@ -333,9 +333,34 @@ namespace HfSunSdr.App
             get { var r = _rsp; return r != null && HfSunSdr.Sdr.RspIqSource.AnyRunning && Tci is HfSunSdr.Yaesu.YaesuClient yc && yc.IqName == r.Name ? r : null; }
         }
 
+        /// <summary>LNA automatico: tacche aggiunte a quella scelta a mano quando il ricevitore va in sovraccarico.</summary>
+        public HfSunSdr.Sdr.AutoLna AutoLna { get; } = new();
+
+        /// <summary>LNA che il ricevitore usa adesso: quello scelto a mano per la banda più le tacche automatiche.</summary>
+        public int EffectiveLna => Math.Clamp(Settings.RspLna + (Settings.RspAutoLna ? AutoLna.Extra : 0), 0, 9);
+
+        /// <summary>
+        /// Ogni 200 ms dall'interfaccia: l'LNA automatico guarda i sovraccarichi e, se serve, cambia l'LNA del
+        /// ricevitore che lavora.
+        /// </summary>
+        public void TickAutoLna()
+        {
+            var rsp = Rsp;
+            if (rsp == null || !Settings.RspAutoLna) return;
+            int before = EffectiveLna;
+            if (!AutoLna.Update(DateTime.UtcNow, HfSunSdr.Sdr.RspIqSource.OverloadCount, HfSunSdr.Sdr.RspIqSource.Overloaded, Settings.RspLna, rsp.MaxLna)) return;
+            int after = EffectiveLna;
+            if (after == before) return;
+            string m = after > before
+                ? Lang.T($"SDRplay: sovraccarico frequente, LNA automatico {before} → {after}", $"SDRplay: frequent overload, auto LNA {before} → {after}")
+                : Lang.T($"SDRplay: nessun sovraccarico da 5 min, LNA automatico {before} → {after}", $"SDRplay: no overload for 5 min, auto LNA {before} → {after}");
+            LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+            ApplyRspOptions();
+        }
+
         private HfSunSdr.Sdr.RspOptions RspOptionsNow() => new()
         {
-            Lna = Settings.RspLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch,
+            Lna = EffectiveLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch,
         };
 
         /// <summary>

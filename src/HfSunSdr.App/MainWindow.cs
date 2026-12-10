@@ -45,6 +45,9 @@ namespace HfSunSdr.App
         public string Cq { get => _cq; set => Set(ref _cq, value, nameof(Cq)); }
         private string _country = "";
         public string Country { get => _country; set => Set(ref _country, value, nameof(Country)); }
+        private IBrush _freqBrush = Brushes.LightSkyBlue;
+        /// <summary>Colore della frequenza: verde se la radio è sulla stazione, giallo se a ±50 Hz.</summary>
+        public IBrush FreqBrush { get => _freqBrush; set { if (ReferenceEquals(_freqBrush, value)) return; _freqBrush = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FreqBrush))); } }
         private IBrush _callBrush = Brushes.Gold;
         /// <summary>Colore del nominativo: secondo il log (nuovo, altra banda, doppio) oppure oro.</summary>
         public IBrush CallBrush { get => _callBrush; set { if (ReferenceEquals(_callBrush, value)) return; _callBrush = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CallBrush))); } }
@@ -147,6 +150,7 @@ namespace HfSunSdr.App
         private readonly BandStrip _strip = new() { Height = 64 };
         // LNA dell'SDRplay − / +, accanto a OVL: si cambia mentre si ascolta, senza aprire ⚙
         private readonly StackPanel _lnaPanel = new() { Orientation = Orientation.Horizontal, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
+        private readonly ToggleButton _lnaAuto = new() { Content = "A", FontSize = 10, Padding = new Thickness(5, 0), MinHeight = 0, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _lnaText = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0) };
         private readonly TextBlock _ovl = new() { Text = "OVL", IsVisible = false, Foreground = Brushes.White, Background = Brushes.Red, FontWeight = FontWeight.Bold, FontSize = 10, Padding = new Thickness(4, 1), Margin = new Thickness(2, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly List<(long hz, string call, DateTime utc)> _reports = new();
@@ -271,7 +275,7 @@ namespace HfSunSdr.App
                     ApplySpotPlaces();
                     if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz))) { if (_engine.Tci != null) _engine.Connect(); }
                     // guadagno dell'SDRplay: sul ricevitore che lavora, senza scollegare la radio
-                    else if (oldRsp != (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch)) { _engine.ApplyRspOptions(); UpdateLnaLabel(); }
+                    else if (oldRsp != (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch)) { _engine.AutoLna.Reset(); _engine.ApplyRspOptions(); UpdateLnaLabel(); }
                     // nuova larghezza di banda dello skimmer: subito, senza spegnerlo e riaccenderlo
                     else if (oldIq != _s.IqRate && _engine.SkimmerOn) _engine.SetSkimmer(true);
                     _engine.StartSpotServer();
@@ -471,7 +475,9 @@ namespace HfSunSdr.App
                 var g = new Grid { ColumnDefinitions = new ColumnDefinitions("20,70,76,40,26,24,*") };
                 g.Children.Add(Cell("Mark1", 0, BandStrip.LastBrush));
                 g.Children.Add(Cell("Mark2", 0, BandStrip.PrevBrush));
-                g.Children.Add(Cell("Freq", 1, Brushes.LightSkyBlue));
+                var freq = Cell("Freq", 1, Brushes.LightSkyBlue);
+                freq.Bind(TextBlock.ForegroundProperty, new Binding("FreqBrush"));
+                g.Children.Add(freq);
                 var call = Cell("Call", 2, Brushes.Gold);
                 call.FontWeight = FontWeight.Bold;
                 call.Bind(TextBlock.ForegroundProperty, new Binding("CallBrush"));
@@ -548,6 +554,18 @@ namespace HfSunSdr.App
                 _lnaPanel.Children.Add(Step("−", -1));
                 _lnaPanel.Children.Add(_lnaText);
                 _lnaPanel.Children.Add(Step("+", +1));
+                _lnaAuto.IsChecked = _s.RspAutoLna;
+                _lnaAuto.Click += (_, _) =>
+                {
+                    _s.RspAutoLna = _lnaAuto.IsChecked == true; _dirty = true;
+                    bool hadAuto = _engine.AutoLna.Extra > 0;
+                    _engine.AutoLna.Reset();
+                    if (hadAuto) _engine.ApplyRspOptions();   // spento: si torna subito al valore scelto a mano
+                    UpdateLnaLabel();
+                };
+                ToolTip.SetTip(_lnaAuto, Lang.T("LNA automatico: se l'SDRplay va spesso in sovraccarico (3 volte in un minuto, o per più di 2 s) l'LNA sale di una tacca; dopo 5 minuti senza sovraccarichi torna giù, mai sotto il valore scelto con − / +.",
+                                                "Auto LNA: if the SDRplay overloads often (3 times in a minute, or for more than 2 s) the LNA goes up one step; after 5 minutes without overload it comes back down, never below the value set with − / +."));
+                _lnaPanel.Children.Add(_lnaAuto);
                 ToolTip.SetTip(_lnaPanel, Lang.T("LNA dell'SDRplay: + attenua di più (contro il sovraccarico), − rende più sensibile. Cambia subito, senza scollegare la radio.",
                                                  "SDRplay LNA state: + attenuates more (against overload), − makes it more sensitive. Applies at once, without disconnecting the radio."));
                 DockPanel.SetDock(_lnaPanel, Dock.Left);
@@ -1344,7 +1362,7 @@ namespace HfSunSdr.App
         private void Tick()
         {
             _ticks++;
-            if (_ticks % 5 == 0) { _ovl.IsVisible = RspOverload.Show; FollowRspBand(); UpdateLnaLabel(); }
+            if (_ticks % 5 == 0) { _ovl.IsVisible = RspOverload.Show; FollowRspBand(); _engine.TickAutoLna(); UpdateLnaLabel(); }
             bool any = false;
             while (_engine.Rows.TryDequeue(out var row)) { _wf.Add(row.row, row.t); any = true; }
             while (_engine.DeepChars.TryDequeue(out var chars)) _wf.AddChars(chars);
@@ -1401,9 +1419,11 @@ namespace HfSunSdr.App
         {
             var rsp = _engine.Rsp;
             if (rsp == null) return;
-            int v = Math.Clamp(_s.RspLna + d, 0, rsp.MaxLna);
-            if (v == _s.RspLna) return;
-            _s.RspLna = v; _s.RspRememberBand(); _dirty = true;
+            int eff = _engine.EffectiveLna;
+            int v = Math.Clamp(eff + d, 0, rsp.MaxLna);
+            if (v == eff) return;
+            // scelta a mano: diventa il valore della banda e l'automatico riparte da lì
+            _s.RspLna = v; _engine.AutoLna.Reset(); _s.RspRememberBand(); _dirty = true;
             _engine.ApplyRspOptions();
             UpdateLnaLabel();
         }
@@ -1419,8 +1439,10 @@ namespace HfSunSdr.App
             if (band.Length == 0 || band == _s.RspBand) return;
             string from = _s.RspBand;
             bool changed = _s.RspSwitchBand(band);
+            bool hadAuto = _engine.AutoLna.Extra > 0;
+            _engine.AutoLna.Reset();   // l'automatico riparte dal valore della nuova banda
             _dirty = true;
-            if (!changed) return;
+            if (!changed && !hadAuto) return;
             _engine.ApplyRspOptions();
             if (from.Length > 0)
                 Log(Lang.T($"SDRplay: banda {band}, LNA e guadagno di questa banda", $"SDRplay: {band} band, LNA and gain of this band"));
@@ -1432,8 +1454,10 @@ namespace HfSunSdr.App
             var rsp = _engine.Rsp;
             _lnaPanel.IsVisible = rsp != null;
             if (rsp == null) return;
-            int db = rsp.LnaDb(_s.RspLna);
-            string t = db >= 0 ? $"LNA {_s.RspLna}  −{db} dB" : $"LNA {_s.RspLna}";
+            int lna = _engine.EffectiveLna, db = rsp.LnaDb(lna);
+            int extra = lna - _s.RspLna;
+            string t = (db >= 0 ? $"LNA {lna}  −{db} dB" : $"LNA {lna}") + (extra > 0 ? $"  (A+{extra})" : "");
+            if (_lnaAuto.IsChecked != _s.RspAutoLna) _lnaAuto.IsChecked = _s.RspAutoLna;
             if (_lnaText.Text != t) _lnaText.Text = t;
         }
         private readonly ToggleButton _cluster;
@@ -1734,6 +1758,7 @@ namespace HfSunSdr.App
                 }
                 r.FrequencyHz = c.FrequencyHz;
                 r.Freq = Qrg(c.FrequencyHz);
+                r.FreqBrush = OnStationBrush(c.FrequencyHz);
                 string text = c.Text.Trim();
                 string? call = Callsign.Find(text, _engine.Calls);
                 r.Call = call ?? "";
@@ -2021,6 +2046,16 @@ namespace HfSunSdr.App
             string t = text.Length > 40 ? text[^40..] : text;
             return HfSunSdr.Morse.Rst.HasReport(t);
         }
+
+        /// <summary>Radio sulla stazione: verde fino a 15 Hz di scarto, giallo fino a 50 Hz, altrimenti il colore solito.</summary>
+        private IBrush OnStationBrush(long hz)
+        {
+            var t = _engine.Tci;
+            if (t == null || !t.Ready || t.FreqA <= 0 || hz <= 0) return Brushes.LightSkyBlue;
+            long d = Math.Abs(hz - t.FreqA);
+            return d <= OnStationHz ? Brushes.LimeGreen : d <= NearStationHz ? Brushes.Yellow : Brushes.LightSkyBlue;
+        }
+        private const int OnStationHz = 15, NearStationHz = 50;
 
         private static string Qrg(long hz) => hz <= 0 ? "—" : (hz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture);
     }

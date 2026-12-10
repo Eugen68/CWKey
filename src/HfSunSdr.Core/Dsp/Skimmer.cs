@@ -17,7 +17,10 @@ namespace HfSunSdr.Dsp
         public int Bin { get; internal set; }
         /// <summary>Scostamento dal centro del flusso IQ, in Hz (negativo sotto il centro).</summary>
         public double OffsetHz { get; internal set; }
-        /// <summary>Frequenza reale in Hz (centro del flusso IQ + scostamento).</summary>
+        /// <summary>
+        /// Frequenza reale in Hz (centro del flusso IQ + scostamento): al centro della riga della FFT quando il segnale
+        /// appare, poi quella fine (interpolata tra le righe, a pochi Hz) appena è nota.
+        /// </summary>
         public long FrequencyHz { get; internal set; }
         public CwDecoder Decoder { get; }
         internal readonly StringBuilder Buffer = new();
@@ -303,6 +306,7 @@ namespace HfSunSdr.Dsp
                     double off = Math.Abs(den) < 1e-12 ? 0 : Math.Clamp(0.5 * (y0 - y2) / den, -0.5, 0.5);
                     double f = ((k < n / 2 ? k : k - n) + off) * BinHz;
                     ch.FineHz = double.IsNaN(ch.FineHz) || Math.Abs(f - ch.FineHz) > 30 ? f : ch.FineHz + (f - ch.FineHz) * 0.3;
+                    ch.FrequencyHz = CenterHz + (long)Math.Round(ch.FineHz * (Mirror ? -1 : 1));
                     if (ch.Down != null && Math.Abs(ch.FineHz - ch.Down.MixHz) > 250) { ch.Down = null; ch.Deep = null; }
                 }
                 if (DeepModel != null) AssignDeep();

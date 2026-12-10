@@ -80,6 +80,8 @@ namespace HfSunSdr.Settings
         /// <summary>SDRplay: riduzione di guadagno IF in dB (20…59).</summary>
         public int RspGainReduction { get; set; } = 40;
         public bool RspAgc { get; set; }
+        /// <summary>SDRplay: LNA automatico (sale di una tacca se il ricevitore va spesso in sovraccarico, poi torna giù).</summary>
+        public bool RspAutoLna { get; set; } = true;
         /// <summary>
         /// SDRplay: LNA e riduzione di guadagno per banda («40m» → [LNA, dB]). <see cref="RspLna"/> e
         /// <see cref="RspGainReduction"/> sono quelli della banda <see cref="RspBand"/>, quella su cui è la radio.
