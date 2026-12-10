@@ -1,10 +1,13 @@
-name: Compilazione e test
+name: Build and test
+
+# CWKey-YO9VA (fork of IZ0JNY's CWKey with Yaesu FTDX10 and SDRplay RSP): Windows only.
+# Every push: tests + Windows installer and zip as build artifacts.
+# A tag "v1.2.3": the same files are attached to the GitHub release of that tag (created if missing).
 
 on:
   push:
-    # i flussi a parte per singole edizioni (mb1-*.yml) non rifanno tutto
-    paths-ignore:
-      - '.github/workflows/mb1-*.yml'
+    branches: ['**']
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -16,7 +19,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: dotnet test -c Release
-      - name: Prova di velocità dello skimmer
+      - name: Skimmer speed test
         run: dotnet run -c Release --project src/HfSunSdr.Cli -- bench-skimmer --rate 192000 --stations 200 --seconds 20 --snr 6
 
   windows:
@@ -27,21 +30,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: cty.dat aggiornato (se country-files.com risponde; altrimenti resta la copia del repository)
+      - name: Fresh cty.dat (if country-files.com answers; otherwise the copy in the repository stays)
         shell: bash
         continue-on-error: true
         run: |
-          if curl -fsSL --max-time 30 -o cty.new https://www.country-files.com/cty/cty.dat && grep -q "^Italy:" cty.new; then mv cty.new data/cty.dat; echo "cty.dat aggiornato"; fi
+          if curl -fsSL --max-time 30 -o cty.new https://www.country-files.com/cty/cty.dat && grep -q "^Italy:" cty.new; then mv cty.new data/cty.dat; echo "cty.dat updated"; fi
       - run: dotnet publish src/HfSunSdr.App -c Release -r win-x64 -o publish
-      - run: dotnet publish src/HfSunSdr.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish
-      - name: File accanto al programma
+      - name: Files next to the program (licence, notices), no build leftovers
         shell: pwsh
         run: |
           Copy-Item LICENSE publish/LICENSE.txt
           Copy-Item THIRD-PARTY-NOTICES.txt publish/
           Remove-Item publish/*.pdb -ErrorAction SilentlyContinue
           Remove-Item publish/*.lib -ErrorAction SilentlyContinue
-      - name: Installer (Inno Setup, italiano e inglese)
+          Get-ChildItem publish
+      - name: Installer (Inno Setup) and zip, with the version in the file names
         shell: pwsh
         run: |
           $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
@@ -49,118 +52,41 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DMyVersion=$v" "/DSrcDir=..\..\publish" packaging\windows\CWKey.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item dist-installer/CWKey-Setup.exe CWKey-Setup.exe
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item dist-installer/CWKey-YO9VA-Setup.exe "dist/CWKey-YO9VA-$v-Setup.exe"
+          Compress-Archive -Path publish/* -DestinationPath "dist/CWKey-YO9VA-$v-win-x64.zip"
+          Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
-          name: CWKey-win-x64
-          path: |
-            CWKey-Setup.exe
+          name: CWKey-YO9VA-win-x64
+          path: dist/*
 
-  linux:
-    runs-on: ubuntu-22.04
-    needs: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: cty.dat aggiornato (se country-files.com risponde; altrimenti resta la copia del repository)
-        shell: bash
-        continue-on-error: true
-        run: |
-          if curl -fsSL --max-time 30 -o cty.new https://www.country-files.com/cty/cty.dat && grep -q "^Italy:" cty.new; then mv cty.new data/cty.dat; echo "cty.dat aggiornato"; fi
-      - run: dotnet publish src/HfSunSdr.App -c Release -r linux-x64 -p:PublishSingleFile=false -o publish
-      - name: AppImage
-        run: |
-          rm -f publish/*.pdb
-          cp LICENSE publish/LICENSE.txt; cp THIRD-PARTY-NOTICES.txt publish/
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x appimagetool
-          sh packaging/linux/build-appimage.sh "$PWD/publish" "$PWD/appimagetool" "$PWD/CWKey-x86_64.AppImage"
-          ls -la CWKey-x86_64.AppImage
-      - name: App per macOS (Apple Silicon e Intel), firmate ad hoc con rcodesign
-        run: |
-          VER=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
-          curl -fsSL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz"
-          tar xzf rcodesign.tgz
-          SIGN="$(find "$PWD" -name rcodesign -type f | head -1)"
-          python3 -m pip install --quiet pillow
-          for a in arm64 x64; do
-            dotnet publish src/HfSunSdr.App -c Release -r osx-$a -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o pub-$a
-            rm -f pub-$a/*.pdb
-            cp LICENSE pub-$a/LICENSE.txt; cp THIRD-PARTY-NOTICES.txt pub-$a/
-          done
-          sh packaging/macos/build-app-linux.sh "$PWD/pub-arm64" "$VER" "$SIGN" "$PWD/CWKey-macOS-AppleSilicon.zip"
-          sh packaging/macos/build-app-linux.sh "$PWD/pub-x64" "$VER" "$SIGN" "$PWD/CWKey-macOS-Intel.zip"
-          ls -la *.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CWKey-linux
-          path: |
-            CWKey-x86_64.AppImage
-            CWKey-macOS-*.zip
-
-  # dalla 0.7 l'MB1 è un tipo di radio dentro CWKey: niente più edizione e release «mb1-v…» a parte
-
-  # release scaricabile da GitHub, aggiornata a ogni modifica del ramo di sviluppo e di main
   release:
     runs-on: ubuntu-latest
-    needs: [windows, linux]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/project-thread-38wwz3' || github.ref == 'refs/heads/claude/project-thread-j9isqu' || github.ref == 'refs/heads/claude/project-thread-qf8pdf' || github.ref == 'refs/heads/claude/project-thread-qn05qk')
+    needs: windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: CWKey-YO9VA-win-x64
           path: dist
-          merge-multiple: true
-      - name: Controllo dei dati che devono esserci (database nominativi e cty.dat)
-        run: |
-          for f in data/SCP.DB data/cty.dat; do
-            test -s "$f" || { echo "::error::manca $f: niente release senza"; exit 1; }
-          done
-          test $(stat -c %s data/SCP.DB) -gt 100000 || { echo "::error::data/SCP.DB troppo piccolo"; exit 1; }
-          for f in dist/CWKey-Setup.exe dist/CWKey-x86_64.AppImage dist/CWKey-macOS-AppleSilicon.zip dist/CWKey-macOS-Intel.zip docs/CWKey-Manuale.pdf docs/CWKey-Manual.pdf docs/CWKey-Manual-ES.pdf docs/CWKey-Manual-FR.pdf docs/CWKey-Manual-DE.pdf docs/CWKey-Manual-RU.pdf; do
-            test -s "$f" || { echo "::error::manca $f"; exit 1; }
-          done
-      - name: Versione nel nome dei file (CWKey-1.1-Setup.exe…); via i vecchi file senza versione
+      - name: Attach installer and zip to the release of this tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VER=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
-          for s in Setup.exe x86_64.AppImage macOS-AppleSilicon.zip macOS-Intel.zip; do
-            mv "dist/CWKey-$s" "dist/CWKey-$VER-$s"
-            gh release delete-asset "v$VER" "CWKey-$s" -y -R "$GITHUB_REPOSITORY" || true
-          done
-          echo "VER=$VER" >> "$GITHUB_ENV"
-      - name: Via l'app unica per macOS dalla 0.6.3 (si chiudeva all'avvio)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release delete-asset v0.6.3 CWKey-macOS.zip -y -R "$GITHUB_REPOSITORY" || true
-      - name: Via le vecchie release SunKeyMB1 (dalla 0.7 MB1 è dentro CWKey)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for t in mb1-v0.6.5 mb1-v0.6.4 mb1-v0.5.6; do
-            gh release delete "$t" --cleanup-tag -y -R "$GITHUB_REPOSITORY" || true
-          done
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.1
-          target_commitish: ${{ github.sha }}
-          name: CWKey 1.1
-          prerelease: false
-          make_latest: true
-          body_path: packaging/RELEASE_NOTES.md
-          files: |
-            dist/CWKey-${{ env.VER }}-Setup.exe
-            dist/CWKey-${{ env.VER }}-x86_64.AppImage
-            dist/CWKey-${{ env.VER }}-macOS-AppleSilicon.zip
-            dist/CWKey-${{ env.VER }}-macOS-Intel.zip
-            docs/CWKey-Manuale.pdf
-            docs/CWKey-Manual.pdf
-            docs/CWKey-Manual-ES.pdf
-            docs/CWKey-Manual-FR.pdf
-            docs/CWKey-Manual-DE.pdf
-            docs/CWKey-Manual-RU.pdf
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          ls -la dist
+          test -s "dist/CWKey-YO9VA-$VER-Setup.exe" || { echo "::error::installer for $VER missing (tag and Directory.Build.props differ?)"; exit 1; }
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            NOTES="packaging/release-notes/$TAG.md"
+            if [ -s "$NOTES" ]; then
+              gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "CWKey-YO9VA $VER" --notes-file "$NOTES" --latest
+            else
+              gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "CWKey-YO9VA $VER" --generate-notes --latest
+            fi
+          fi
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
