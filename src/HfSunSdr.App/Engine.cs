@@ -153,6 +153,7 @@ namespace HfSunSdr.App
             }
             PowerEvents.Suspending += OnSuspending;
             PowerEvents.Resumed += OnResumed;
+            DeepCwStream.DefaultGuardSeconds = Math.Clamp(s.DeepCwDelaySeconds, 0.5, 3);
             HfSunSdr.Brand.Flex = s.IsFlex;
             HfSunSdr.Brand.Icom = s.IsIcom;
             HfSunSdr.Brand.Yaesu = s.IsYaesu;

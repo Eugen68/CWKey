@@ -82,13 +82,20 @@ namespace HfSunSdr.Dsp
     /// <summary>
     /// Decodifica continua di un segnale con DeepCW: tiene gli ultimi 12 s di audio a 3200 Hz, ogni passo
     /// (0,5 s) fa girare il modello sulla finestra e cuce le probabilità con le finestre precedenti; il testo
-    /// esce quando è ormai stabile (circa 2 s di ritardo).
+    /// esce quando è ormai stabile (DefaultGuardSeconds di ritardo, 1 s: con 2 s gli errori erano
+        /// quasi gli stessi, misurati con sunkey-cli bench-hard --guard).
     /// </summary>
     public sealed class DeepCwStream
     {
-        private const double MaxSegmentSeconds = 12, MinPendingSeconds = 2;
+        private const double MaxSegmentSeconds = 12;
+        /// <summary>
+        /// Quanto audio dopo una lettera serve prima di darla per definitiva (s): più è corto, prima arriva il testo,
+        /// ma il modello vede meno «futuro» e sbaglia un po' di più.
+        /// </summary>
+        public static double DefaultGuardSeconds { get; set; } = 1.0;
+        private readonly double _guardSeconds;
         private readonly DeepCwModel _model;
-        private readonly Stitcher _st = new();
+        private readonly Stitcher _st;
         private float[] _buf = new float[DeepCwModel.SampleRate * 20];
         private long _total;            // campioni ricevuti
         private long _nextEnd;
@@ -111,20 +118,25 @@ namespace HfSunSdr.Dsp
         public double LastRunMs { get; private set; }
         public long SamplesIn => _total;
 
-        public DeepCwStream(DeepCwModel model, double targetHz = 800, double stepSeconds = 0.5)
+        public DeepCwStream(DeepCwModel model, double targetHz = 800, double stepSeconds = 0.5, double guardSeconds = double.NaN)
         {
             _model = model;
             TargetHz = targetHz;
             StepSeconds = stepSeconds;
+            _guardSeconds = double.IsNaN(guardSeconds) ? DefaultGuardSeconds : Math.Clamp(guardSeconds, 0.3, 4);
+            _st = new Stitcher(_guardSeconds);
             _stepSamples = (int)(stepSeconds * DeepCwModel.SampleRate);
-            _nextEnd = (long)(MinPendingSeconds * DeepCwModel.SampleRate);
+            _nextEnd = (long)(_guardSeconds * DeepCwModel.SampleRate);
         }
+
+        /// <summary>Ritardo prima che il testo diventi definitivo (s).</summary>
+        public double GuardSeconds => _guardSeconds;
 
         public void Reset()
         {
             _st.Reset();
             _total = 0;
-            _nextEnd = (long)(MinPendingSeconds * DeepCwModel.SampleRate);
+            _nextEnd = (long)(_guardSeconds * DeepCwModel.SampleRate);
             _transcript.Clear();
         }
 
@@ -301,7 +313,10 @@ namespace HfSunSdr.Dsp
             public const int Hop = DeepCwModel.HopLength * DeepCwModel.OutputStride;   // 96 campioni = 30 ms
             public const double Fps = (double)DeepCwModel.SampleRate / Hop;
             public static readonly int MaxSegmentSamples = (int)(MaxSegmentSeconds * DeepCwModel.SampleRate);
-            private static readonly int LeftContext = (int)Math.Round(4.0 * Fps), FreezeGuard = (int)Math.Round(2.0 * Fps);
+            private static readonly int LeftContext = (int)Math.Round(4.0 * Fps);
+            private readonly int FreezeGuard;
+
+            public Stitcher(double guardSeconds = 2.0) { FreezeGuard = (int)Math.Round(guardSeconds * Fps); }
             private static readonly int WordBoundary = (int)Math.Ceiling(134.0 / DeepCwModel.OutputStride);
             private const int C = DeepCwModel.Classes, Blank = DeepCwModel.BlankIndex, Space = 40;
 

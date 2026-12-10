@@ -120,6 +120,12 @@ namespace HfSunSdr.Settings
         /// <summary>SDRplay: notch per AM/FM broadcast.</summary>
         public bool RspNotch { get; set; }
 
+        /// <summary>
+        /// DeepCW: secondi di audio dopo una lettera prima di darla per definitiva (0,5…3). Meno = testo prima, qualche
+        /// errore in più con stazioni forti vicine. Solo nel file delle impostazioni.
+        /// </summary>
+        public double DeepCwDelaySeconds { get; set; } = 1.0;
+
         public double PitchHz { get; set; } = 600;
         public double FilterHz { get; set; } = 100;
         public double Threshold { get; set; } = 0.45;

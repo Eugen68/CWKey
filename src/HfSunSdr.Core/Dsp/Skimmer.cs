@@ -330,6 +330,9 @@ namespace HfSunSdr.Dsp
             }
         }
 
+        /// <summary>Ogni quanto DeepCW gira su ogni canale dello skimmer (s): più spesso = testo prima, più calcolo.</summary>
+        public static double DeepStepSeconds { get; set; } = 0.5;
+
         /// <summary>DeepCW ai segnali più forti che non ce l'hanno, fino a MaxDeepChannels (chi ce l'ha lo tiene).</summary>
         private void AssignDeep()
         {
@@ -345,7 +348,7 @@ namespace HfSunSdr.Dsp
                 {
                     if (have >= MaxDeepChannels) break;
                     ch.Down = new ChannelDownconverter(SampleRate, ch.FineHz);
-                    var d = new DeepCwStream(DeepModel!, ChannelDownconverter.AudioHz, 1.0);
+                    var d = new DeepCwStream(DeepModel!, ChannelDownconverter.AudioHz, DeepStepSeconds);
                     var c = ch;
                     d.Text += t => OnDeepText(c, t);
                     ch.Deep = d;

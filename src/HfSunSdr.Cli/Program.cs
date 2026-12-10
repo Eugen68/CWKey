@@ -43,6 +43,9 @@ namespace HfSunSdr.Cli
         {
             if (args.Length == 0) { Console.WriteLine(Help); return 0; }
             var opt = Options(args);
+            // ritardo del testo definitivo di DeepCW (per provare quanto si può accorciare)
+            if (opt.TryGetValue("guard", out var gs)) DeepCwStream.DefaultGuardSeconds = double.Parse(gs, System.Globalization.CultureInfo.InvariantCulture);
+            if (opt.TryGetValue("deepstep", out var ds)) Skimmer.DeepStepSeconds = double.Parse(ds, System.Globalization.CultureInfo.InvariantCulture);
             try
             {
                 switch (args[0])

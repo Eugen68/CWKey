@@ -1403,7 +1403,7 @@ namespace HfSunSdr.App
             if (_dirty && _ticks % 50 == 0) { _dirty = false; _s.Save(); }
             while (_engine.Reports.TryDequeue(out var rep)) On599(rep.hz, rep.call);
             if (_ticks % 6 == 0) UpdateStatus();
-            if (_ticks % 12 == 0 && (_skimPanel.IsVisible || _engine.SkimmerOn)) UpdateSkimmer();
+            if (_ticks % 6 == 0 && (_skimPanel.IsVisible || _engine.SkimmerOn)) UpdateSkimmer();
         }
 
         private string? _lastLog;
