@@ -237,7 +237,14 @@ namespace HfSunSdr.App
                 {
                     if (!_pruned) { _pruned = true; PruneLogs(dir, f); }
                     if (System.IO.File.Exists(f) && new System.IO.FileInfo(f).Length > 1_000_000) System.IO.File.Delete(f);
-                    System.IO.File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+                    string text = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}";
+                    // il file appena creato può essere tenuto un attimo dall'antivirus o dall'indicizzatore: si riprova
+                    // qualche volta invece di perdere la riga senza dirlo
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        try { System.IO.File.AppendAllText(f, text); break; }
+                        catch (System.IO.IOException) when (attempt < 10) { System.Threading.Thread.Sleep(30); }
+                    }
                 }
             }
             catch { }
