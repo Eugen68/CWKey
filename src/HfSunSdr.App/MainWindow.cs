@@ -496,6 +496,18 @@ namespace HfSunSdr.App
                 var text = new ReportText { Foreground = _textBrush, TextTrimming = TextTrimming.CharacterEllipsis, [!ReportText.SourceProperty] = new Binding("Text") };
                 Grid.SetColumn(text, 6);
                 g.Children.Add(text);
+                // clic destro: cerca il nominativo su QRZ.com
+                var lookup = new MenuItem();
+                lookup.Click += (_, _) => { if (g.DataContext is SkimmerRow row) LookupQrz(row.Call); };
+                var menu = new ContextMenu { ItemsSource = new[] { lookup } };
+                menu.Opening += (_, e) =>
+                {
+                    string c = (g.DataContext as SkimmerRow)?.Call ?? "";
+                    if (c.Length == 0) { e.Cancel = true; return; }
+                    lookup.Header = Lang.T($"Cerca {c} su QRZ.com", $"Lookup {c} on QRZ.com", $"Buscar {c} en QRZ.com", $"Chercher {c} sur QRZ.com", $"Найти {c} на QRZ.com", $"{c} auf QRZ.com suchen");
+                };
+                g.ContextMenu = menu;
+                g.Background = Brushes.Transparent;   // il clic destro arriva anche negli spazi vuoti della riga
                 return g;
             });
             list.DoubleTapped += (_, _) => { if (list.SelectedItem is SkimmerRow r) OpenFromSkimmer(r); };
@@ -1856,6 +1868,16 @@ namespace HfSunSdr.App
             return connected
                 ? Lang.T("TCI collegato: premi Start in ExpertSDR3 (passa sopra per l'aiuto)", "TCI connected: press Start in ExpertSDR3 (hover for help)", "TCI conectado: pulsa Start en ExpertSDR3 (pasa el ratón para ayuda)", "TCI connecté : appuyez sur Start dans ExpertSDR3 (survolez pour l'aide)", "TCI подключён: нажмите Start в ExpertSDR3 (наведите для подсказки)", "TCI verbunden: in ExpertSDR3 Start drücken (Maus darüber für Hilfe)")
                 : Lang.T($"ExpertSDR3 non risponde: è aperto, con il TCI acceso? (passa sopra per l'aiuto)", $"ExpertSDR3 does not answer: is it open, with TCI on? (hover for help)", $"ExpertSDR3 no responde: ¿está abierto, con TCI activado? (pasa el ratón para ayuda)", $"ExpertSDR3 ne répond pas : est-il ouvert, avec TCI activé ? (survolez pour l'aide)", $"ExpertSDR3 не отвечает: он открыт и TCI включён? (наведите для подсказки)", $"ExpertSDR3 antwortet nicht: ist es offen und TCI eingeschaltet? (Maus darüber für Hilfe)");
+        }
+
+        /// <summary>Apre la pagina del nominativo su QRZ.com nel browser.</summary>
+        private void LookupQrz(string call)
+        {
+            call = (call ?? "").Trim().ToUpperInvariant();
+            if (call.Length == 0) return;
+            var url = "https://www.qrz.com/db/" + Uri.EscapeDataString(call);
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception ex) { Log($"QRZ.com: {ex.Message}"); }
         }
 
         /// <summary>Spiegazione passo per passo nel suggerimento della riga di stato.</summary>
