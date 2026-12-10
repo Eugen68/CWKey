@@ -166,14 +166,20 @@ namespace HfSunSdr.Yaesu
         /// <summary>
         /// Centro per un SDR accordato dal programma: resta fermo finché il VFO A sta nel 80 % centrale della banda
         /// (lo skimmer non perde l'elenco a ogni giro di manopola); quando ne esce, il VFO va a un quarto di banda sotto
-        /// il centro, lontano dalla riga del continuo, arrotondato al kHz.
+        /// il centro, lontano dalla riga del continuo, arrotondato al kHz. Anche se il VFO arriva a meno di
+        /// <see cref="DcGuardHz"/> dal centro si riaccorda: lì c'è il residuo del continuo del ricevitore, che con molta
+        /// attenuazione (LNA alto) si vede come un picco proprio accanto alla frequenza che si ascolta.
         /// </summary>
         public static long FollowCenter(long current, long vfo, int rate)
         {
             if (vfo <= 0) return current;
-            if (current > 0 && Math.Abs(vfo - current) <= rate * 0.4) return current;
+            long off = Math.Abs(vfo - current);
+            if (current > 0 && off <= rate * 0.4 && off >= DcGuardHz) return current;
             return (long)Math.Round((vfo + rate / 4.0) / 1000.0) * 1000;
         }
+
+        /// <summary>Distanza minima tra il VFO e il centro dell'SDR (la riga del continuo).</summary>
+        public const int DcGuardHz = 3000;
 
         /// <summary>Riaccorda l'SDR se il VFO A è uscito dalla sua banda.</summary>
         private void FollowRadio()

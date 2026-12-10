@@ -655,6 +655,10 @@ namespace HfSunSdr.Tests
             Assert.Equal(7_036_000, YaesuClient.FollowCenter(0, 7_012_000, 96000));
             Assert.Equal(7_060_000, YaesuClient.FollowCenter(0, 7_012_000, 192000));
             Assert.Equal(0, YaesuClient.FollowCenter(0, 0, 96000));
+            // il VFO arriva sul centro (riga del continuo): l'SDR si sposta, il VFO torna a un quarto di banda sotto
+            Assert.Equal(7_049_000, YaesuClient.FollowCenter(7_024_000, 7_024_700, 96000));
+            Assert.Equal(7_046_000, YaesuClient.FollowCenter(7_024_000, 7_022_000, 96000));
+            Assert.Equal(7_024_000, YaesuClient.FollowCenter(7_024_000, 7_020_900, 96000));
         }
 
         [Fact]
