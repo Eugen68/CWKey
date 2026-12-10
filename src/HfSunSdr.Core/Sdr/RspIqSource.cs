@@ -42,8 +42,9 @@ namespace HfSunSdr.Sdr
         private readonly SdrPlayApi.StreamCallback _streamCb;
         private readonly SdrPlayApi.EventCallback _eventCb;
         private readonly SdrPlayApi.StreamCallback _streamBCb;
-        private byte* _device;
-        private IntPtr _dev, _params;
+        private SdrPlayApi.DeviceT* _device;
+        private IntPtr _dev;
+        private SdrPlayApi.DeviceParamsT* _params;
         private bool _selected, _running;
 
         /// <summary>
@@ -72,6 +73,8 @@ namespace HfSunSdr.Sdr
         public string Name { get; private set; } = "SDRplay";
         public long CenterHz { get; private set; }
         public float ApiVersion { get; private set; }
+        /// <summary>API più nuova della 3.15: si usa, ma solo se i valori letti hanno senso (<see cref="LayoutLooksRight"/>).</summary>
+        public bool UntestedApi { get; private set; }
         public int HwVer { get; private set; }
         public string Serial { get; private set; } = "";
         public long Samples { get; private set; }
@@ -148,7 +151,14 @@ namespace HfSunSdr.Sdr
             try
             {
                 ApiVersion = _apiVersion;
-                _device = (byte*)NativeMemory.AllocZeroed((nuint)(SdrPlayApi.DeviceSize * 16));
+                // le strutture sono quelle della 3.07…3.15: una API più vecchia o di un'altra serie non si usa
+                bool usable = SdrPlayApi.VersionUsable(_apiVersion, out bool untested);
+                if (_apiVersion > 0 && !usable)
+                    throw new InvalidOperationException(Lang.T(
+                        $"SDRplay API {_apiVersion:0.00} non adatta: serve la 3.07 o più nuova della serie 3.x (sdrplay.com)",
+                        $"SDRplay API {_apiVersion:0.00} not suitable: 3.07 or newer of the 3.x series is needed (sdrplay.com)"));
+                else UntestedApi = _apiVersion > 0 && untested;
+                _device = (SdrPlayApi.DeviceT*)NativeMemory.AllocZeroed((nuint)(sizeof(SdrPlayApi.DeviceT) * 16));
                 SdrPlayApi.sdrplay_api_LockDeviceApi();
                 try
                 {
@@ -160,22 +170,22 @@ namespace HfSunSdr.Sdr
                     if (n == 0) throw new InvalidOperationException(Lang.T("nessun ricevitore SDRplay collegato (o è aperto da un altro programma, per esempio SDRuno)", "no SDRplay receiver connected (or it is open in another program, e.g. SDRuno)"));
                     int pick = 0;
                     for (int i = 0; i < n; i++)
-                        if (_opt.Serial.Length > 0 && SerialAt(_device + i * SdrPlayApi.DeviceSize) == _opt.Serial) pick = i;
-                    byte* d = _device + pick * SdrPlayApi.DeviceSize;
-                    if (pick != 0) Buffer.MemoryCopy(d, _device, SdrPlayApi.DeviceSize, SdrPlayApi.DeviceSize);
-                    *(int*)(_device + SdrPlayApi.DevTuner) = SdrPlayApi.TunerA;
+                        if (_opt.Serial.Length > 0 && SdrPlayApi.SerialOf(_device + i) == _opt.Serial) pick = i;
+                    if (pick != 0) _device[0] = _device[pick];
+                    _device->tuner = SdrPlayApi.TunerA;
                     int se = SdrPlayApi.sdrplay_api_SelectDevice(_device);
                     if (se != 0) _apiStale = true;
                     SdrPlayApi.Check(se, "SelectDevice");
                     _selected = true;
                 }
                 finally { SdrPlayApi.sdrplay_api_UnlockDeviceApi(); }
-                HwVer = _device[SdrPlayApi.DevHwVer];
-                Serial = SerialAt(_device);
+                HwVer = _device->hwVer;
+                Serial = SdrPlayApi.SerialOf(_device);
                 Name = $"SDRplay {SdrPlayApi.Model(HwVer)} {Serial}".Trim();
-                _dev = *(IntPtr*)(_device + SdrPlayApi.DevHandle);
-                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_GetDeviceParams(_dev, out _params), "GetDeviceParams");
-                if (_params == IntPtr.Zero) throw new InvalidOperationException("SDRplay: GetDeviceParams vuoto");
+                _dev = _device->dev;
+                SdrPlayApi.Check(SdrPlayApi.sdrplay_api_GetDeviceParams(_dev, out IntPtr par), "GetDeviceParams");
+                _params = (SdrPlayApi.DeviceParamsT*)par;
+                if (_params == null) throw new InvalidOperationException("SDRplay: GetDeviceParams vuoto");
             }
             catch
             {
@@ -184,15 +194,8 @@ namespace HfSunSdr.Sdr
             }
         }
 
-        private static string SerialAt(byte* d)
-        {
-            int len = 0;
-            while (len < 64 && d[len] != 0) len++;
-            return Encoding.ASCII.GetString(d, len);
-        }
-
-        private byte* DevParams => (byte*)*(IntPtr*)((byte*)_params + SdrPlayApi.ParDevParams);
-        private byte* RxA => (byte*)*(IntPtr*)((byte*)_params + SdrPlayApi.ParRxChannelA);
+        private SdrPlayApi.DevParamsT* DevParams => _params == null ? null : _params->devParams;
+        private SdrPlayApi.RxChannelParamsT* RxA => _params == null ? null : _params->rxChannelA;
 
         /// <summary>Valori letti dalla API prima di cambiarli: servono a controllare che le strutture combacino.</summary>
         /// <summary>Attenuazione dell'LNA dell'RSP1A sotto 60 MHz, in dB, per stato 0…6 (dati SDRplay).</summary>
@@ -206,8 +209,8 @@ namespace HfSunSdr.Sdr
         {
             var rx = RxA;
             if (rx == null) return "";
-            int lna = rx[SdrPlayApi.RxGainLna], gr = *(int*)(rx + SdrPlayApi.RxGainGrdB);
-            bool agc = *(int*)(rx + SdrPlayApi.RxAgcEnable) != SdrPlayApi.AgcDisable;
+            int lna = rx->tunerParams.gain.LNAstate, gr = rx->tunerParams.gain.gRdB;
+            bool agc = rx->ctrlParams.agc.enable != SdrPlayApi.AgcDisable;
             int db = LnaDb(lna);
             string lnaDb = db >= 0 ? $" (−{db} dB)" : "";
             return Lang.T($"SDRplay: LNA {lna}{lnaDb} · riduzione di guadagno {gr} dB · AGC {(agc ? "acceso" : "spento")}",
@@ -218,12 +221,12 @@ namespace HfSunSdr.Sdr
         {
             var dp = DevParams; var rx = RxA;
             var sb = new StringBuilder();
-            sb.AppendLine($"API {ApiVersion:0.00} (strutture per {SdrPlayApi.ApiVersion:0.00}), {Name}, hwVer {HwVer}");
-            if (dp != null) sb.AppendLine($"devParams: fsHz {*(double*)(dp + SdrPlayApi.DpFsHz):0}  ppm {*(double*)(dp + SdrPlayApi.DpPpm):0.00}  rfNotch {dp[SdrPlayApi.DpRsp1aRfNotch]}  dabNotch {dp[SdrPlayApi.DpRsp1aDabNotch]}");
+            sb.AppendLine($"API {ApiVersion:0.00} (structs {SdrPlayApi.ApiMin:0.00}…{SdrPlayApi.ApiMaxKnown:0.00}{(UntestedApi ? ", newer API not tested: values checked" : "")}), {Name}, hwVer {HwVer}");
+            if (dp != null) sb.AppendLine($"devParams: fsHz {dp->fsFreq.fsHz:0}  ppm {dp->ppm:0.00}  rfNotch {dp->rsp1aParams.rfNotchEnable}  dabNotch {dp->rsp1aParams.rfDabNotchEnable}");
             if (rx != null)
-                sb.AppendLine($"rxChannelA: bwType {*(int*)(rx + SdrPlayApi.RxBwType)}  ifType {*(int*)(rx + SdrPlayApi.RxIfType)}  loMode {*(int*)(rx + SdrPlayApi.RxLoMode)}  " +
-                    $"gRdB {*(int*)(rx + SdrPlayApi.RxGainGrdB)}  LNA {rx[SdrPlayApi.RxGainLna]}  rfHz {*(double*)(rx + SdrPlayApi.RxRfHz):0}  " +
-                    $"DC {rx[SdrPlayApi.RxDcEnable]}/{rx[SdrPlayApi.RxIqEnable]}  dec {rx[SdrPlayApi.RxDecEnable]}x{rx[SdrPlayApi.RxDecFactor]}  agc {*(int*)(rx + SdrPlayApi.RxAgcEnable)} {*(int*)(rx + SdrPlayApi.RxAgcSetPoint)} dBfs");
+                sb.AppendLine($"rxChannelA: bwType {rx->tunerParams.bwType}  ifType {rx->tunerParams.ifType}  loMode {rx->tunerParams.loMode}  " +
+                    $"gRdB {rx->tunerParams.gain.gRdB}  LNA {rx->tunerParams.gain.LNAstate}  rfHz {rx->tunerParams.rfFreq.rfHz:0}  " +
+                    $"DC {rx->ctrlParams.dcOffset.DCenable}/{rx->ctrlParams.dcOffset.IQenable}  dec {rx->ctrlParams.decimation.enable}x{rx->ctrlParams.decimation.decimationFactor}  agc {rx->ctrlParams.agc.enable} {rx->ctrlParams.agc.setPoint_dBfs} dBfs");
             return sb.ToString().TrimEnd();
         }
 
@@ -236,10 +239,10 @@ namespace HfSunSdr.Sdr
             var dp = DevParams; var rx = RxA;
             why = "";
             if (dp == null || rx == null) { why = "puntatori vuoti"; return false; }
-            double fs = *(double*)(dp + SdrPlayApi.DpFsHz);
-            double rf = *(double*)(rx + SdrPlayApi.RxRfHz);
-            int bw = *(int*)(rx + SdrPlayApi.RxBwType), ift = *(int*)(rx + SdrPlayApi.RxIfType);
-            int gr = *(int*)(rx + SdrPlayApi.RxGainGrdB);
+            double fs = dp->fsFreq.fsHz;
+            double rf = rx->tunerParams.rfFreq.rfHz;
+            int bw = rx->tunerParams.bwType, ift = rx->tunerParams.ifType;
+            int gr = rx->tunerParams.gain.gRdB;
             if (!(fs >= 1e6 && fs <= 11e6)) why += $" fsHz={fs}";
             if (!(rf >= 1e3 && rf <= 2.1e9)) why += $" rfHz={rf}";
             if (bw is not (200 or 300 or 600 or 1536 or 5000 or 6000 or 7000 or 8000)) why += $" bwType={bw}";
@@ -257,25 +260,25 @@ namespace HfSunSdr.Sdr
                 if (!LayoutLooksRight(out var why))
                     throw new InvalidOperationException($"SDRplay API {ApiVersion:0.00}: strutture diverse da quelle attese ({why})");
                 var dp = DevParams; var rx = RxA;
-                *(double*)(dp + SdrPlayApi.DpFsHz) = _apiRate * 32.0;
-                *(double*)(dp + SdrPlayApi.DpPpm) = _opt.Ppm;
+                dp->fsFreq.fsHz = _apiRate * 32.0;
+                dp->ppm = _opt.Ppm;
                 if (HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b)
                 {
-                    dp[SdrPlayApi.DpRsp1aRfNotch] = (byte)(_opt.BroadcastNotch ? 1 : 0);
-                    dp[SdrPlayApi.DpRsp1aDabNotch] = (byte)(_opt.BroadcastNotch ? 1 : 0);
+                    dp->rsp1aParams.rfNotchEnable = (byte)(_opt.BroadcastNotch ? 1 : 0);
+                    dp->rsp1aParams.rfDabNotchEnable = (byte)(_opt.BroadcastNotch ? 1 : 0);
                 }
-                *(int*)(rx + SdrPlayApi.RxBwType) = SdrPlayApi.BwType200k;
-                *(int*)(rx + SdrPlayApi.RxIfType) = SdrPlayApi.IfZero;
-                *(double*)(rx + SdrPlayApi.RxRfHz) = CenterHz;
-                rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(_opt.Lna, 0, 9);
-                *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(_opt.GainReductionDb, 20, 59);
-                rx[SdrPlayApi.RxDcEnable] = 1;
-                rx[SdrPlayApi.RxIqEnable] = 1;
-                rx[SdrPlayApi.RxDecEnable] = 1;
-                rx[SdrPlayApi.RxDecFactor] = 32;
-                rx[SdrPlayApi.RxDecWide] = 1;
-                *(int*)(rx + SdrPlayApi.RxAgcEnable) = _opt.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
-                *(int*)(rx + SdrPlayApi.RxAgcSetPoint) = -30;
+                rx->tunerParams.bwType = SdrPlayApi.BwType200k;
+                rx->tunerParams.ifType = SdrPlayApi.IfZero;
+                rx->tunerParams.rfFreq.rfHz = CenterHz;
+                rx->tunerParams.gain.LNAstate = (byte)Math.Clamp(_opt.Lna, 0, 9);
+                rx->tunerParams.gain.gRdB = Math.Clamp(_opt.GainReductionDb, 20, 59);
+                rx->ctrlParams.dcOffset.DCenable = 1;
+                rx->ctrlParams.dcOffset.IQenable = 1;
+                rx->ctrlParams.decimation.enable = 1;
+                rx->ctrlParams.decimation.decimationFactor = 32;
+                rx->ctrlParams.decimation.wideBandSignal = 1;
+                rx->ctrlParams.agc.enable = _opt.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
+                rx->ctrlParams.agc.setPoint_dBfs = -30;
 
                 var cb = new SdrPlayApi.CallbackFns
                 {
@@ -337,31 +340,31 @@ namespace HfSunSdr.Sdr
                 int reason = 0;
                 if (o.Lna != old.Lna || o.GainReductionDb != old.GainReductionDb)
                 {
-                    rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(o.Lna, 0, 9);
-                    *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(o.GainReductionDb, 20, 59);
+                    rx->tunerParams.gain.LNAstate = (byte)Math.Clamp(o.Lna, 0, 9);
+                    rx->tunerParams.gain.gRdB = Math.Clamp(o.GainReductionDb, 20, 59);
                     reason |= SdrPlayApi.UpdateTunerGr;
                 }
                 if (o.Agc != old.Agc)
                 {
-                    *(int*)(rx + SdrPlayApi.RxAgcEnable) = o.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
+                    rx->ctrlParams.agc.enable = o.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
                     reason |= SdrPlayApi.UpdateCtrlAgc;
                     // AGC spento: si torna al guadagno scelto, non a quello lasciato dall'AGC
                     if (!o.Agc)
                     {
-                        rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(o.Lna, 0, 9);
-                        *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(o.GainReductionDb, 20, 59);
+                        rx->tunerParams.gain.LNAstate = (byte)Math.Clamp(o.Lna, 0, 9);
+                        rx->tunerParams.gain.gRdB = Math.Clamp(o.GainReductionDb, 20, 59);
                         reason |= SdrPlayApi.UpdateTunerGr;
                     }
                 }
                 if (o.Ppm != old.Ppm)
                 {
-                    *(double*)(dp + SdrPlayApi.DpPpm) = o.Ppm;
+                    dp->ppm = o.Ppm;
                     reason |= SdrPlayApi.UpdateDevPpm;
                 }
                 if (o.BroadcastNotch != old.BroadcastNotch && HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b)
                 {
-                    dp[SdrPlayApi.DpRsp1aRfNotch] = (byte)(o.BroadcastNotch ? 1 : 0);
-                    dp[SdrPlayApi.DpRsp1aDabNotch] = (byte)(o.BroadcastNotch ? 1 : 0);
+                    dp->rsp1aParams.rfNotchEnable = (byte)(o.BroadcastNotch ? 1 : 0);
+                    dp->rsp1aParams.rfDabNotchEnable = (byte)(o.BroadcastNotch ? 1 : 0);
                     reason |= SdrPlayApi.UpdateRsp1aRfNotch | SdrPlayApi.UpdateRsp1aDabNotch;
                 }
                 if (reason != 0 && _running)
@@ -383,7 +386,7 @@ namespace HfSunSdr.Sdr
             {
                 CenterHz = hz;
                 if (_dev == IntPtr.Zero) return;
-                *(double*)(RxA + SdrPlayApi.RxRfHz) = hz;
+                RxA->tunerParams.rfFreq.rfHz = hz;
                 if (_running)
                 {
                     int e = SdrPlayApi.sdrplay_api_Update(_dev, SdrPlayApi.TunerA, SdrPlayApi.UpdateTunerFrf, 0);
@@ -453,7 +456,7 @@ namespace HfSunSdr.Sdr
                 _selected = false;
                 // la API resta aperta (vedi ApiLock): si rilascia solo il ricevitore
                 if (_device != null) { NativeMemory.Free(_device); _device = null; }
-                _dev = IntPtr.Zero; _params = IntPtr.Zero;
+                _dev = IntPtr.Zero; _params = null;
             }
             }
         }

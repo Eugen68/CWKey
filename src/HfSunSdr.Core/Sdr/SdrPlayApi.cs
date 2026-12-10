@@ -11,9 +11,9 @@ namespace HfSunSdr.Sdr
 {
     /// <summary>
     /// Collegamento con la SDRplay API 3.x (sdrplay_api.dll / libsdrplay_api.so), installata con SDRuno o a parte.
-    /// La libreria non è nel programma: si carica solo se c'è. Le strutture della API sono lette e scritte a
-    /// distanze fisse dall'inizio (stesse per 3.07…3.15, x64); <see cref="Describe"/> mostra i valori letti per
-    /// controllarle sul ricevitore vero.
+    /// La libreria non è nel programma: si carica solo se c'è. Le strutture della API sono dichiarate qui sotto campo
+    /// per campo come negli header ufficiali (sdrplay_api.h, _dev.h, _tuner.h, _control.h, _rx_channel.h, uguali dalla
+    /// 3.07 alla 3.15, x64): il compilatore calcola le posizioni, i test le confrontano con quelle degli header.
     /// </summary>
     internal static unsafe class SdrPlayApi
     {
@@ -52,9 +52,9 @@ namespace HfSunSdr.Sdr
         [DllImport(Lib)] public static extern int sdrplay_api_ApiVersion(out float apiVer);
         [DllImport(Lib)] public static extern int sdrplay_api_LockDeviceApi();
         [DllImport(Lib)] public static extern int sdrplay_api_UnlockDeviceApi();
-        [DllImport(Lib)] public static extern int sdrplay_api_GetDevices(byte* devices, out uint numDevs, uint maxDevs);
-        [DllImport(Lib)] public static extern int sdrplay_api_SelectDevice(byte* device);
-        [DllImport(Lib)] public static extern int sdrplay_api_ReleaseDevice(byte* device);
+        [DllImport(Lib)] public static extern int sdrplay_api_GetDevices(DeviceT* devices, out uint numDevs, uint maxDevs);
+        [DllImport(Lib)] public static extern int sdrplay_api_SelectDevice(DeviceT* device);
+        [DllImport(Lib)] public static extern int sdrplay_api_ReleaseDevice(DeviceT* device);
         [DllImport(Lib)] public static extern IntPtr sdrplay_api_GetErrorString(int err);
         [DllImport(Lib)] public static extern int sdrplay_api_GetDeviceParams(IntPtr dev, out IntPtr deviceParams);
         [DllImport(Lib)] public static extern int sdrplay_api_Init(IntPtr dev, CallbackFns* callbacks, IntPtr context);
@@ -76,6 +76,19 @@ namespace HfSunSdr.Sdr
 
         /// <summary>Versione della API per cui sono scritte le strutture.</summary>
         public const float ApiVersion = 3.07f;
+        /// <summary>Versioni con le strutture uguali a queste (dagli header): fuori da qui si avvisa o si rifiuta.</summary>
+        public const float ApiMin = 3.07f, ApiMaxKnown = 3.15f;
+
+        /// <summary>
+        /// La API installata si può usare: sotto la 3.07 o con un altro numero principale no (strutture diverse);
+        /// sopra la 3.15 sì, ma non è provata (<paramref name="untested"/>) e decide il controllo dei valori letti.
+        /// </summary>
+        public static bool VersionUsable(float ver, out bool untested)
+        {
+            double v = Math.Round(ver, 2);
+            untested = v > Math.Round(ApiMaxKnown, 2);
+            return v >= Math.Round(ApiMin, 2) && v < 4.0;
+        }
         public const int TunerA = 1;
 
         // hwVer
@@ -94,22 +107,115 @@ namespace HfSunSdr.Sdr
         public const int IfZero = 0;
         public const int AgcDisable = 0, Agc50Hz = 2;
 
-        // ---------------------------------------------------------------- strutture (x64)
+        // ---------------------------------------------------------------- strutture (x64, come negli header)
 
-        /// <summary>sdrplay_api_DeviceT: SerNo[64], hwVer, tuner, rspDuoMode, valid, rspDuoSampleFreq, dev.</summary>
-        public const int DeviceSize = 96;
-        public const int DevSerNo = 0, DevHwVer = 64, DevTuner = 68, DevRspDuoMode = 72, DevHandle = 88;
+        /// <summary>sdrplay_api_DeviceT (sdrplay_api.h).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DeviceT
+        {
+            public fixed byte SerNo[64];
+            public byte hwVer;
+            public int tuner;            // sdrplay_api_TunerSelectT
+            public int rspDuoMode;       // sdrplay_api_RspDuoModeT
+            public byte valid;
+            public double rspDuoSampleFreq;
+            public IntPtr dev;           // HANDLE
+        }
 
-        /// <summary>sdrplay_api_DeviceParamsT: tre puntatori.</summary>
-        public const int ParDevParams = 0, ParRxChannelA = 8;
+        /// <summary>sdrplay_api_DeviceParamsT (sdrplay_api.h): tre puntatori.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DeviceParamsT
+        {
+            public DevParamsT* devParams;
+            public RxChannelParamsT* rxChannelA;
+            public RxChannelParamsT* rxChannelB;
+        }
 
-        /// <summary>sdrplay_api_DevParamsT.</summary>
-        public const int DpPpm = 0, DpFsHz = 8, DpRsp1aRfNotch = 44, DpRsp1aDabNotch = 45;
+        /// <summary>sdrplay_api_DevParamsT (sdrplay_api_dev.h), fino ai parametri dell'RSP1A (il resto non si usa).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct DevParamsT
+        {
+            public double ppm;
+            public FsFreqT fsFreq;
+            public SyncUpdateT syncUpdate;
+            public ResetFlagsT resetFlags;
+            public int mode;             // sdrplay_api_TransferModeT
+            public uint samplesPerPkt;
+            public Rsp1aParamsT rsp1aParams;
+        }
 
-        /// <summary>sdrplay_api_RxChannelParamsT (tunerParams, ctrlParams, rsp1aTunerParams…).</summary>
-        public const int RxBwType = 0, RxIfType = 4, RxLoMode = 8, RxGainGrdB = 12, RxGainLna = 16, RxGainMinGr = 20,
-            RxRfHz = 40, RxDcEnable = 72, RxIqEnable = 73, RxDecEnable = 74, RxDecFactor = 75, RxDecWide = 76,
-            RxAgcEnable = 80, RxAgcSetPoint = 84;
+        [StructLayout(LayoutKind.Sequential)] public struct FsFreqT { public double fsHz; public byte syncUpdate; public byte reCal; }
+        [StructLayout(LayoutKind.Sequential)] public struct SyncUpdateT { public uint sampleNum; public uint period; }
+        [StructLayout(LayoutKind.Sequential)] public struct ResetFlagsT { public byte resetGainUpdate; public byte resetRfUpdate; public byte resetFsUpdate; }
+        [StructLayout(LayoutKind.Sequential)] public struct Rsp1aParamsT { public byte rfNotchEnable; public byte rfDabNotchEnable; }
+
+        /// <summary>sdrplay_api_RxChannelParamsT (sdrplay_api_rx_channel.h), fino ai parametri di controllo (il resto non si usa).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RxChannelParamsT
+        {
+            public TunerParamsT tunerParams;
+            public ControlParamsT ctrlParams;
+        }
+
+        /// <summary>sdrplay_api_TunerParamsT (sdrplay_api_tuner.h).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct TunerParamsT
+        {
+            public int bwType;           // sdrplay_api_Bw_MHzT
+            public int ifType;           // sdrplay_api_If_kHzT
+            public int loMode;           // sdrplay_api_LoModeT
+            public GainT gain;
+            public RfFreqT rfFreq;
+            public DcOffsetTunerT dcOffsetTuner;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct GainT
+        {
+            public int gRdB;
+            public byte LNAstate;
+            public byte syncUpdate;
+            public int minGr;            // sdrplay_api_MinGainReductionT
+            public GainValuesT gainVals;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] public struct GainValuesT { public float curr; public float max; public float min; }
+        [StructLayout(LayoutKind.Sequential)] public struct RfFreqT { public double rfHz; public byte syncUpdate; }
+        [StructLayout(LayoutKind.Sequential)] public struct DcOffsetTunerT { public byte dcCal; public byte speedUp; public int trackTime; public int refreshRateTime; }
+
+        /// <summary>sdrplay_api_ControlParamsT (sdrplay_api_control.h).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ControlParamsT
+        {
+            public DcOffsetT dcOffset;
+            public DecimationT decimation;
+            public AgcT agc;
+            public int adsbMode;         // sdrplay_api_AdsbModeT
+        }
+
+        [StructLayout(LayoutKind.Sequential)] public struct DcOffsetT { public byte DCenable; public byte IQenable; }
+        [StructLayout(LayoutKind.Sequential)] public struct DecimationT { public byte enable; public byte decimationFactor; public byte wideBandSignal; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct AgcT
+        {
+            public int enable;           // sdrplay_api_AgcControlT
+            public int setPoint_dBfs;
+            public ushort attack_ms;
+            public ushort decay_ms;
+            public ushort decay_delay_ms;
+            public ushort decay_threshold_dB;
+            public int syncUpdate;
+        }
+
+        /// <summary>Numero di serie (stringa C) di un ricevitore.</summary>
+        public static string SerialOf(DeviceT* d)
+        {
+            byte* p = d->SerNo;
+            int len = 0;
+            while (len < 64 && p[len] != 0) len++;
+            return System.Text.Encoding.ASCII.GetString(p, len);
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct CallbackFns
