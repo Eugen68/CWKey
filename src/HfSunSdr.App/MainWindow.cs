@@ -200,8 +200,9 @@ namespace HfSunSdr.App
         {
             _s = s;
             _engine = new Engine(s);
-            Title = Lang.T($"{HfSunSdr.Brand.Name} · per Yaesu", $"{HfSunSdr.Brand.Name} · for Yaesu", $"{HfSunSdr.Brand.Name} · para Yaesu", $"{HfSunSdr.Brand.Name} · pour Yaesu", $"{HfSunSdr.Brand.Name} · для Yaesu", $"{HfSunSdr.Brand.Name} · für Yaesu");
-            if (AppSettings.Session.Length > 0) Title = $"{HfSunSdr.Brand.Name} · {AppSettings.Session} · " + Title[(HfSunSdr.Brand.Name.Length + 3)..];   // la sessione nel titolo, per distinguere le copie
+            string bn = $"{HfSunSdr.Brand.Name} {CreditsWindow.AppVersion.ToString(3)}";   // name + version, e.g. "CWKey-YO9VA 1.1.3"
+            Title = Lang.T($"{bn} · per Yaesu", $"{bn} · for Yaesu", $"{bn} · para Yaesu", $"{bn} · pour Yaesu", $"{bn} · для Yaesu", $"{bn} · für Yaesu");
+            if (AppSettings.Session.Length > 0) Title = $"{bn} · {AppSettings.Session} · " + Title[(bn.Length + 3)..];   // la sessione nel titolo, per distinguere le copie
             Width = s.WinW; Height = s.WinH;
             try { using var ico = typeof(MainWindow).Assembly.GetManifestResourceStream("SunKey.icon.png"); if (ico != null) Icon = new WindowIcon(ico); } catch { }
             MinWidth = 400; MinHeight = 300;
