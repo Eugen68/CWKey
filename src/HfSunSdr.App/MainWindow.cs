@@ -145,6 +145,9 @@ namespace HfSunSdr.App
         private readonly Panel _decodePanel, _skimPanel;
         private readonly MacroEditor _macroPanel;
         private readonly BandStrip _strip = new() { Height = 64 };
+        // LNA dell'SDRplay − / +, accanto a OVL: si cambia mentre si ascolta, senza aprire ⚙
+        private readonly StackPanel _lnaPanel = new() { Orientation = Orientation.Horizontal, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 2, 0) };
+        private readonly TextBlock _lnaText = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0) };
         private readonly TextBlock _ovl = new() { Text = "OVL", IsVisible = false, Foreground = Brushes.White, Background = Brushes.Red, FontWeight = FontWeight.Bold, FontSize = 10, Padding = new Thickness(4, 1), Margin = new Thickness(2, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly List<(long hz, string call, DateTime utc)> _reports = new();
         // schema dei 599 (spaziatura, direzione, dove ascolterà dopo)
@@ -251,7 +254,8 @@ namespace HfSunSdr.App
             ToolTip.SetTip(gear, Lang.T("Impostazioni", "Settings", "Configuración", "Paramètres", "Настройки", "Einstellungen"));
             gear.Click += async (_, _) =>
             {
-                var old = (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz, (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch)));
+                var old = (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz));
+                var oldRsp = (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch);
                 var oldCat = (_s.CatActive, _s.CatPort, _s.CatBaud, _s.CatId, _s.CatAutoSend);
                 string oldScp = _s.ScpPath, oldLang = _s.Language, oldLog = LogFilePath();
                 int oldIq = _s.IqRate;
@@ -264,7 +268,9 @@ namespace HfSunSdr.App
                     ApplySettings();
                     _macroPanel.Reload();
                     ApplySpotPlaces();
-                    if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz, (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch)))) { if (_engine.Tci != null) _engine.Connect(); }
+                    if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz))) { if (_engine.Tci != null) _engine.Connect(); }
+                    // guadagno dell'SDRplay: sul ricevitore che lavora, senza scollegare la radio
+                    else if (oldRsp != (_s.RspLna, _s.RspGainReduction, _s.RspAgc, _s.RspPpm, _s.RspNotch)) { _engine.ApplyRspOptions(); UpdateLnaLabel(); }
                     // nuova larghezza di banda dello skimmer: subito, senza spegnerlo e riaccenderlo
                     else if (oldIq != _s.IqRate && _engine.SkimmerOn) _engine.SetSkimmer(true);
                     _engine.StartSpotServer();
@@ -531,6 +537,21 @@ namespace HfSunSdr.App
             DockPanel.SetDock(_ovl, Dock.Left);
             ToolTip.SetTip(_ovl, Lang.T("SDRplay in sovraccarico: aumenta la riduzione di guadagno o l'LNA in ⚙", "SDRplay overload: increase the gain reduction or LNA state in ⚙"));
             skBar.Children.Add(_ovl);
+            {
+                Button Step(string text, int d)
+                {
+                    var b = new Button { Content = text, FontSize = 11, Padding = new Thickness(6, 0), MinHeight = 0, VerticalAlignment = VerticalAlignment.Center };
+                    b.Click += (_, _) => StepLna(d);
+                    return b;
+                }
+                _lnaPanel.Children.Add(Step("−", -1));
+                _lnaPanel.Children.Add(_lnaText);
+                _lnaPanel.Children.Add(Step("+", +1));
+                ToolTip.SetTip(_lnaPanel, Lang.T("LNA dell'SDRplay: + attenua di più (contro il sovraccarico), − rende più sensibile. Cambia subito, senza scollegare la radio.",
+                                                 "SDRplay LNA state: + attenuates more (against overload), − makes it more sensitive. Applies at once, without disconnecting the radio."));
+                DockPanel.SetDock(_lnaPanel, Dock.Left);
+                skBar.Children.Add(_lnaPanel);
+            }
             DockPanel.SetDock(_modeHostSkim, Dock.Left);
             _modeHostSkim.Margin = new Thickness(6, 0, 0, 0);
             skBar.Children.Add(_modeHostSkim);
@@ -1322,7 +1343,7 @@ namespace HfSunSdr.App
         private void Tick()
         {
             _ticks++;
-            if (_ticks % 5 == 0) _ovl.IsVisible = RspOverload.Show;
+            if (_ticks % 5 == 0) { _ovl.IsVisible = RspOverload.Show; UpdateLnaLabel(); }
             bool any = false;
             while (_engine.Rows.TryDequeue(out var row)) { _wf.Add(row.row, row.t); any = true; }
             while (_engine.DeepChars.TryDequeue(out var chars)) _wf.AddChars(chars);
@@ -1373,6 +1394,29 @@ namespace HfSunSdr.App
         private DateTime _flashUntil;
         private bool _flashError;
         private readonly ToggleButton _afc;
+
+        /// <summary>LNA − / +: nuovo stato salvato e applicato subito al ricevitore che lavora.</summary>
+        private void StepLna(int d)
+        {
+            var rsp = _engine.Rsp;
+            if (rsp == null) return;
+            int v = Math.Clamp(_s.RspLna + d, 0, rsp.MaxLna);
+            if (v == _s.RspLna) return;
+            _s.RspLna = v; _dirty = true;
+            _engine.ApplyRspOptions();
+            UpdateLnaLabel();
+        }
+
+        /// <summary>«LNA 2 −12 dB» accanto a OVL, visibile solo con un SDRplay che lavora.</summary>
+        private void UpdateLnaLabel()
+        {
+            var rsp = _engine.Rsp;
+            _lnaPanel.IsVisible = rsp != null;
+            if (rsp == null) return;
+            int db = rsp.LnaDb(_s.RspLna);
+            string t = db >= 0 ? $"LNA {_s.RspLna}  −{db} dB" : $"LNA {_s.RspLna}";
+            if (_lnaText.Text != t) _lnaText.Text = t;
+        }
         private readonly ToggleButton _cluster;
         private readonly Button _update;
         private HfSunSdr.Update.UpdateInfo? _updateInfo;

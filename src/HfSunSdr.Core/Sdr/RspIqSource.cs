@@ -38,7 +38,7 @@ namespace HfSunSdr.Sdr
         private readonly int _outRate;
         private readonly int _apiRate;
         private readonly HalfbandDecimator? _half;
-        private readonly RspOptions _opt;
+        private RspOptions _opt;
         private readonly SdrPlayApi.StreamCallback _streamCb;
         private readonly SdrPlayApi.EventCallback _eventCb;
         private readonly SdrPlayApi.StreamCallback _streamBCb;
@@ -198,6 +198,9 @@ namespace HfSunSdr.Sdr
         /// <summary>Attenuazione dell'LNA dell'RSP1A sotto 60 MHz, in dB, per stato 0…6 (dati SDRplay).</summary>
         private static readonly int[] Rsp1aLnaHfDb = { 0, 6, 12, 18, 37, 42, 61 };
 
+        /// <summary>Attenuazione in dB di uno stato LNA alla frequenza di adesso; −1 se non nota per questo modello.</summary>
+        public int LnaDb(int lna) => HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b && CenterHz < 60_000_000 && lna >= 0 && lna < Rsp1aLnaHfDb.Length ? Rsp1aLnaHfDb[lna] : -1;
+
         /// <summary>«LNA 5 (−42 dB) · riduzione di guadagno 40 dB · AGC spento»: quello che il ricevitore usa adesso.</summary>
         public string GainSummary()
         {
@@ -205,7 +208,8 @@ namespace HfSunSdr.Sdr
             if (rx == null) return "";
             int lna = rx[SdrPlayApi.RxGainLna], gr = *(int*)(rx + SdrPlayApi.RxGainGrdB);
             bool agc = *(int*)(rx + SdrPlayApi.RxAgcEnable) != SdrPlayApi.AgcDisable;
-            string lnaDb = HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b && CenterHz < 60_000_000 && lna < Rsp1aLnaHfDb.Length ? $" (−{Rsp1aLnaHfDb[lna]} dB)" : "";
+            int db = LnaDb(lna);
+            string lnaDb = db >= 0 ? $" (−{db} dB)" : "";
             return Lang.T($"SDRplay: LNA {lna}{lnaDb} · riduzione di guadagno {gr} dB · AGC {(agc ? "acceso" : "spento")}",
                           $"SDRplay: LNA {lna}{lnaDb} · gain reduction {gr} dB · AGC {(agc ? "on" : "off")}");
         }
@@ -299,6 +303,76 @@ namespace HfSunSdr.Sdr
                 if (SdrPlayService.IsStopped()) _apiStale = true;
                 else SdrPlayApi.sdrplay_api_Uninit(_dev);
             }
+        }
+
+        /// <summary>
+        /// Stato LNA più alto per questo ricevitore alla frequenza di adesso (RSP1: 0…3; RSP1A/RSP1B sotto 60 MHz: 0…6,
+        /// sopra 0…9; gli altri modelli: 0…9).
+        /// </summary>
+        public int MaxLna => HwVer switch
+        {
+            SdrPlayApi.Rsp1 => 3,
+            SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b => CenterHz < 60_000_000 ? 6 : 9,
+            _ => 9,
+        };
+
+        /// <summary>Impostazioni in uso (le ultime passate al costruttore o a <see cref="ApplyOptions"/>).</summary>
+        public RspOptions Options => _opt;
+
+        /// <summary>
+        /// LNA, riduzione di guadagno, AGC, ppm e notch cambiati mentre il ricevitore lavora (sdrplay_api_Update),
+        /// senza fermarlo: niente riapertura della radio né dell'IQ. Il numero di serie non si cambia qui.
+        /// Restituisce la riga «SDRplay: LNA … · …» con i valori ora in uso (vuota se il ricevitore non è aperto).
+        /// </summary>
+        public string ApplyOptions(RspOptions o)
+        {
+            string summary;
+            lock (_lock)
+            {
+                var old = _opt;
+                _opt = o with { Serial = old.Serial };
+                if (_dev == IntPtr.Zero) return "";
+                var dp = DevParams; var rx = RxA;
+                if (dp == null || rx == null) return "";
+                int reason = 0;
+                if (o.Lna != old.Lna || o.GainReductionDb != old.GainReductionDb)
+                {
+                    rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(o.Lna, 0, 9);
+                    *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(o.GainReductionDb, 20, 59);
+                    reason |= SdrPlayApi.UpdateTunerGr;
+                }
+                if (o.Agc != old.Agc)
+                {
+                    *(int*)(rx + SdrPlayApi.RxAgcEnable) = o.Agc ? SdrPlayApi.Agc50Hz : SdrPlayApi.AgcDisable;
+                    reason |= SdrPlayApi.UpdateCtrlAgc;
+                    // AGC spento: si torna al guadagno scelto, non a quello lasciato dall'AGC
+                    if (!o.Agc)
+                    {
+                        rx[SdrPlayApi.RxGainLna] = (byte)Math.Clamp(o.Lna, 0, 9);
+                        *(int*)(rx + SdrPlayApi.RxGainGrdB) = Math.Clamp(o.GainReductionDb, 20, 59);
+                        reason |= SdrPlayApi.UpdateTunerGr;
+                    }
+                }
+                if (o.Ppm != old.Ppm)
+                {
+                    *(double*)(dp + SdrPlayApi.DpPpm) = o.Ppm;
+                    reason |= SdrPlayApi.UpdateDevPpm;
+                }
+                if (o.BroadcastNotch != old.BroadcastNotch && HwVer is SdrPlayApi.Rsp1a or SdrPlayApi.Rsp1b)
+                {
+                    dp[SdrPlayApi.DpRsp1aRfNotch] = (byte)(o.BroadcastNotch ? 1 : 0);
+                    dp[SdrPlayApi.DpRsp1aDabNotch] = (byte)(o.BroadcastNotch ? 1 : 0);
+                    reason |= SdrPlayApi.UpdateRsp1aRfNotch | SdrPlayApi.UpdateRsp1aDabNotch;
+                }
+                if (reason != 0 && _running)
+                {
+                    int e = SdrPlayApi.sdrplay_api_Update(_dev, SdrPlayApi.TunerA, reason, 0);
+                    if (e != 0) throw new InvalidOperationException($"SDRplay Update: {SdrPlayApi.Error(e)}");
+                    Overloaded = false;
+                }
+                summary = GainSummary();
+            }
+            return summary;
         }
 
         /// <summary>Sposta il ricevitore (anche mentre lavora).</summary>

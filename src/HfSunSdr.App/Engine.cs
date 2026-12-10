@@ -296,10 +296,11 @@ namespace HfSunSdr.App
                 string iqName = Settings.YaesuIqDevice;
                 if (Settings.IqFromSdrPlay)
                 {
-                    var opt = new HfSunSdr.Sdr.RspOptions { Lna = Settings.RspLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch };
                     yc.UseSdr(rate =>
                     {
-                        var rsp = new HfSunSdr.Sdr.RspIqSource(rate, 14_040_000, opt);
+                        // le impostazioni di adesso (possono essere cambiate dopo il collegamento)
+                        var rsp = new HfSunSdr.Sdr.RspIqSource(rate, 14_040_000, RspOptionsNow());
+                        _rsp = rsp;
                         rsp.Log += l => { LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {l}"); LogToFile(l); };
                         if (rsp.StartedService)
                         {
@@ -323,6 +324,39 @@ namespace HfSunSdr.App
             t.CwQueueEmpty += () => TxQueueEmpty = true;
             Tci = t;
             t.Start();
+        }
+
+        private volatile HfSunSdr.Sdr.RspIqSource? _rsp;
+        /// <summary>Il ricevitore SDRplay che manda l'IQ adesso (null se nessuno).</summary>
+        public HfSunSdr.Sdr.RspIqSource? Rsp
+        {
+            get { var r = _rsp; return r != null && HfSunSdr.Sdr.RspIqSource.AnyRunning && Tci is HfSunSdr.Yaesu.YaesuClient yc && yc.IqName == r.Name ? r : null; }
+        }
+
+        private HfSunSdr.Sdr.RspOptions RspOptionsNow() => new()
+        {
+            Lna = Settings.RspLna, GainReductionDb = Settings.RspGainReduction, Agc = Settings.RspAgc, Ppm = Settings.RspPpm, BroadcastNotch = Settings.RspNotch,
+        };
+
+        /// <summary>
+        /// LNA, guadagno, AGC, ppm o notch dell'SDRplay cambiati: si applicano al ricevitore aperto senza scollegare
+        /// la radio. Se nessun ricevitore è aperto valgono alla prossima apertura.
+        /// </summary>
+        public void ApplyRspOptions()
+        {
+            var rsp = _rsp;
+            if (rsp == null || Tci is not HfSunSdr.Yaesu.YaesuClient yc || yc.IqName != rsp.Name) return;
+            try
+            {
+                string summary = rsp.ApplyOptions(RspOptionsNow());
+                if (summary.Length == 0) return;
+                LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {summary}"); LogToFile(summary);
+            }
+            catch (Exception ex)
+            {
+                string m = ex.Message;
+                LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+            }
         }
 
         private void OnIq(float[] iq, int pairs, int rate, long center)
