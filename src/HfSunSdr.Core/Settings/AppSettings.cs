@@ -80,6 +80,39 @@ namespace HfSunSdr.Settings
         /// <summary>SDRplay: riduzione di guadagno IF in dB (20…59).</summary>
         public int RspGainReduction { get; set; } = 40;
         public bool RspAgc { get; set; }
+        /// <summary>
+        /// SDRplay: LNA e riduzione di guadagno per banda («40m» → [LNA, dB]). <see cref="RspLna"/> e
+        /// <see cref="RspGainReduction"/> sono quelli della banda <see cref="RspBand"/>, quella su cui è la radio.
+        /// </summary>
+        public Dictionary<string, int[]> RspBandGain { get; set; } = new();
+        /// <summary>Banda a cui appartengono <see cref="RspLna"/> e <see cref="RspGainReduction"/> (vuota = nessuna ancora).</summary>
+        public string RspBand { get; set; } = "";
+
+        /// <summary>
+        /// La radio è passata su <paramref name="band"/>: si mettono da parte LNA e guadagno della banda di prima e si
+        /// prendono quelli della nuova (se non ci sono ancora, la nuova parte con quelli di adesso). Vero se LNA o
+        /// guadagno sono cambiati e vanno mandati al ricevitore.
+        /// </summary>
+        public bool RspSwitchBand(string band)
+        {
+            if (string.IsNullOrEmpty(band) || band == RspBand) return false;
+            RspRememberBand();
+            RspBand = band;
+            if (RspBandGain.TryGetValue(band, out var g) && g is { Length: 2 })
+            {
+                bool changed = g[0] != RspLna || g[1] != RspGainReduction;
+                RspLna = g[0]; RspGainReduction = g[1];
+                return changed;
+            }
+            RspBandGain[band] = new[] { RspLna, RspGainReduction };
+            return false;
+        }
+
+        /// <summary>LNA o guadagno cambiati a mano: si ricordano per la banda di adesso.</summary>
+        public void RspRememberBand()
+        {
+            if (RspBand.Length > 0) RspBandGain[RspBand] = new[] { RspLna, RspGainReduction };
+        }
         /// <summary>SDRplay: correzione del quarzo in ppm.</summary>
         public double RspPpm { get; set; }
         /// <summary>SDRplay: notch per AM/FM broadcast.</summary>

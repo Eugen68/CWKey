@@ -714,9 +714,9 @@ namespace HfSunSdr.App
             var yCal = Add(Lang.T("Correzione SDR (Hz)", "SDR correction (Hz)"), Num(s.YaesuSdrCalHz, -20000, 20000, 1));
             ToolTip.SetTip(yCal, Lang.T("Se una stazione nota appare spostata nello skimmer, scrivi qui la differenza (frequenza vera − frequenza mostrata)", "If a known station appears shifted in the skimmer, enter the difference here (true frequency − shown frequency)"));
 
-            var rspLna = Add(Lang.T("SDRplay: LNA", "SDRplay: LNA"), Num(s.RspLna, 0, 9, 1));
+            var rspLna = Add(s.RspBand.Length > 0 ? Lang.T($"SDRplay: LNA ({s.RspBand})", $"SDRplay: LNA ({s.RspBand})") : Lang.T("SDRplay: LNA", "SDRplay: LNA"), Num(s.RspLna, 0, 9, 1));
             ToolTip.SetTip(rspLna, Lang.T("Stato LNA: 0 = guadagno massimo; sull'RSP1A in HF da 0 a 6. Con l'antenna in comune con la radio di solito 2–4", "LNA state: 0 = maximum gain; on the RSP1A in HF 0 to 6. With the antenna shared with the radio usually 2–4"));
-            var rspGr = Add(Lang.T("SDRplay: riduzione guadagno (dB)", "SDRplay: gain reduction (dB)"), Num(s.RspGainReduction, 20, 59, 1));
+            var rspGr = Add(s.RspBand.Length > 0 ? Lang.T($"SDRplay: riduzione guadagno ({s.RspBand}, dB)", $"SDRplay: gain reduction ({s.RspBand}, dB)") : Lang.T("SDRplay: riduzione guadagno (dB)", "SDRplay: gain reduction (dB)"), Num(s.RspGainReduction, 20, 59, 1));
             // sovraccarico dell'SDRplay in diretta: si regola la riduzione di guadagno guardando questa riga
             var rspOvl = Add(Lang.T("SDRplay: sovraccarico", "SDRplay: overload"), new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold });
             void ShowOvl() { var (t, c) = RspOverload.Status(); rspOvl.Text = t; rspOvl.Foreground = c; }

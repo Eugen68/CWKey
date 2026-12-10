@@ -266,6 +266,7 @@ namespace HfSunSdr.App
                 if (ok)
                 {
                     ApplySettings();
+                    _s.RspRememberBand();   // LNA e guadagno scritti in ⚙ valgono per la banda di adesso
                     _macroPanel.Reload();
                     ApplySpotPlaces();
                     if (old != (_s.Radio, _s.TciHost, _s.TciPort, _s.Receiver, _s.FlexHost, _s.FlexPort, _s.FlexSlice, _s.DaxChannel, _s.IcomPort, (_s.YaesuCatPort, _s.YaesuCatVia, _s.YaesuBaud, _s.YaesuKeyPort, _s.YaesuKeyRts, _s.YaesuPtt, _s.YaesuKeyerMemory, _s.YaesuAudio, _s.YaesuIqDevice, _s.YaesuSdrCenterHz, _s.YaesuSdrCalHz))) { if (_engine.Tci != null) _engine.Connect(); }
@@ -1343,7 +1344,7 @@ namespace HfSunSdr.App
         private void Tick()
         {
             _ticks++;
-            if (_ticks % 5 == 0) { _ovl.IsVisible = RspOverload.Show; UpdateLnaLabel(); }
+            if (_ticks % 5 == 0) { _ovl.IsVisible = RspOverload.Show; FollowRspBand(); UpdateLnaLabel(); }
             bool any = false;
             while (_engine.Rows.TryDequeue(out var row)) { _wf.Add(row.row, row.t); any = true; }
             while (_engine.DeepChars.TryDequeue(out var chars)) _wf.AddChars(chars);
@@ -1402,9 +1403,27 @@ namespace HfSunSdr.App
             if (rsp == null) return;
             int v = Math.Clamp(_s.RspLna + d, 0, rsp.MaxLna);
             if (v == _s.RspLna) return;
-            _s.RspLna = v; _dirty = true;
+            _s.RspLna = v; _s.RspRememberBand(); _dirty = true;
             _engine.ApplyRspOptions();
             UpdateLnaLabel();
+        }
+
+        /// <summary>
+        /// La radio ha cambiato banda: l'SDRplay prende LNA e guadagno memorizzati per quella banda (ogni banda ha
+        /// rumore e segnali diversi).
+        /// </summary>
+        private void FollowRspBand()
+        {
+            if (_engine.Rsp == null || _engine.Tci is not { Ready: true } t) return;
+            string band = HfSunSdr.Logging.Adif.Band(t.FreqA);
+            if (band.Length == 0 || band == _s.RspBand) return;
+            string from = _s.RspBand;
+            bool changed = _s.RspSwitchBand(band);
+            _dirty = true;
+            if (!changed) return;
+            _engine.ApplyRspOptions();
+            if (from.Length > 0)
+                Log(Lang.T($"SDRplay: banda {band}, LNA e guadagno di questa banda", $"SDRplay: {band} band, LNA and gain of this band"));
         }
 
         /// <summary>«LNA 2 −12 dB» accanto a OVL, visibile solo con un SDRplay che lavora.</summary>
