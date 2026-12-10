@@ -143,7 +143,14 @@ namespace HfSunSdr.App
         {
             Settings = s;
             // sospensione del PC: l'SDRplay si chiude prima (se no il servizio della API cade) e si riapre al risveglio
-            PowerEvents.Start();
+            if (!PowerEvents.Start() && OperatingSystem.IsWindows() && !_powerNoted)
+            {
+                // senza questi avvisi l'SDRplay non si chiude prima della sospensione (e il suo servizio può cadere)
+                _powerNoted = true;
+                string m = Lang.T("Avvisi di sospensione di Windows non disponibili: l'SDR non si chiuderà prima della sospensione",
+                                  "Windows sleep notifications not available: the SDR will not be closed before sleep");
+                LogLines.Enqueue($"{DateTime.Now:HH:mm:ss} {m}"); LogToFile(m);
+            }
             PowerEvents.Suspending += OnSuspending;
             PowerEvents.Resumed += OnResumed;
             HfSunSdr.Brand.Flex = s.IsFlex;
@@ -463,6 +470,7 @@ namespace HfSunSdr.App
         }
 
         private bool _sdrSuspended;
+        private static bool _powerNoted;
 
         private void OnSuspending()
         {

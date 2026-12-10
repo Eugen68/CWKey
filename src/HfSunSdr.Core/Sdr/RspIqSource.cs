@@ -412,7 +412,7 @@ namespace HfSunSdr.Sdr
                 Samples += n;
                 if (n > 0) Iq?.Invoke(_buf, n, _outRate);
             }
-            catch { }
+            catch (Exception ex) { Once(ref _streamError, "SDRplay stream", ex); }
         }
 
         private void OnEvent(int eventId, int tuner, IntPtr parameters, IntPtr context)
@@ -434,7 +434,16 @@ namespace HfSunSdr.Sdr
                 else if (eventId == SdrPlayApi.EventDeviceRemoved)
                     Note(Lang.T("SDRplay: ricevitore scollegato", "SDRplay: receiver unplugged"));
             }
-            catch { }
+            catch (Exception ex) { Once(ref _eventError, "SDRplay event", ex); }
+        }
+
+        private int _streamError, _eventError;
+
+        /// <summary>Errore nelle chiamate della API (thread del ricevitore): scritto la prima volta, poi più.</summary>
+        private void Once(ref int flag, string where, Exception ex)
+        {
+            if (Interlocked.Exchange(ref flag, 1) != 0) return;
+            try { Log?.Invoke($"{where}: {ex.GetType().Name}: {ex.Message}"); } catch { }
         }
 
         private DateTime _lastNote;
@@ -455,7 +464,15 @@ namespace HfSunSdr.Sdr
                 if (_selected && _device != null && SdrPlayService.IsStopped()) _apiStale = true;
                 else if (_selected && _device != null)
                 {
-                    try { SdrPlayApi.sdrplay_api_LockDeviceApi(); SdrPlayApi.sdrplay_api_ReleaseDevice(_device); SdrPlayApi.sdrplay_api_UnlockDeviceApi(); } catch { }
+                    try
+                    {
+                        SdrPlayApi.sdrplay_api_LockDeviceApi();
+                        int e = SdrPlayApi.sdrplay_api_ReleaseDevice(_device);
+                        SdrPlayApi.sdrplay_api_UnlockDeviceApi();
+                        // non rilasciato: al prossimo collegamento potrebbe risultare occupato
+                        if (e != 0) try { Log?.Invoke($"SDRplay ReleaseDevice: {SdrPlayApi.Error(e)}"); } catch { }
+                    }
+                    catch (Exception ex) { try { Log?.Invoke($"SDRplay ReleaseDevice: {ex.Message}"); } catch { } }
                 }
                 _selected = false;
                 // la API resta aperta (vedi ApiLock): si rilascia solo il ricevitore

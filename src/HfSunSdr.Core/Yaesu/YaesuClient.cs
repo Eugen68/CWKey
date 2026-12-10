@@ -280,7 +280,7 @@ namespace HfSunSdr.Yaesu
 
         private void OnAudio(float[] x, int n, int rate)
         {
-            try { RxAudio?.Invoke(x, n, rate); } catch { }
+            try { RxAudio?.Invoke(x, n, rate); } catch (Exception ex) { Report(Lang.T("Decodificatore", "Decoder"), ex); }
         }
 
         private void Cleanup()
@@ -624,7 +624,7 @@ namespace HfSunSdr.Yaesu
                 Write(Lang.T($"Il VFO A è fuori dalla banda dell'SDR (centro {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): cambia il centro in ⚙",
                              $"VFO A is outside the SDR band (centre {center / 1000.0:0.000} kHz ± {rate / 2000} kHz): change the centre in ⚙"));
             _outsideNoted = outside;
-            try { IqData?.Invoke(iq, pairs, rate, center); } catch { }
+            try { IqData?.Invoke(iq, pairs, rate, center); } catch (Exception ex) { Report("Skimmer", ex); }
         }
 
         // ================================================================ CW
@@ -656,7 +656,7 @@ namespace HfSunSdr.Yaesu
         {
             Interlocked.Increment(ref _txGen);
             while (_txQueue.TryTake(out _)) { }
-            try { _key?.SetKey(false); } catch { }
+            try { _key?.SetKey(false); } catch (Exception ex) { Report(Lang.T("Manipolazione: tasto non rilasciato", "Keying: key not released"), ex); }
             if (_pttByUs) { _pttByUs = false; PttOff(); }
             else if (_key == null && Trx) Send("TX0;");   // ferma anche il messaggio del keyer della radio
         }
@@ -712,7 +712,7 @@ namespace HfSunSdr.Yaesu
 
         private void PttOff()
         {
-            if (_key is { HasPtt: true } k) { try { k.SetPtt(false); } catch { } }
+            if (_key is { HasPtt: true } k) { try { k.SetPtt(false); } catch (Exception ex) { Report(Lang.T("PTT non rilasciato", "PTT not released"), ex); } }
             else Send("TX0;");
         }
 
@@ -742,7 +742,7 @@ namespace HfSunSdr.Yaesu
                 }
             }
             catch (Exception ex) { Write(Lang.T($"Manipolazione interrotta: {ex.Message}", $"Keying stopped: {ex.Message}")); }
-            finally { try { key.SetKey(false); } catch { } }
+            finally { try { key.SetKey(false); } catch (Exception ex) { Report(Lang.T("Manipolazione: tasto non rilasciato", "Keying: key not released"), ex); } }
         }
 
         /// <summary>
@@ -827,6 +827,21 @@ namespace HfSunSdr.Yaesu
         // ================================================================ fine
 
         private void Write(string s) { try { Log?.Invoke(s); } catch { } }
+
+        private readonly ConcurrentDictionary<string, byte> _reported = new();
+        /// <summary>
+        /// Un errore che prima si perdeva in silenzio (decodificatore, skimmer, rilascio di tasto e PTT): si scrive nel
+        /// registro la prima volta, con il punto del codice, così si può capire; le volte dopo no, per non riempirlo.
+        /// </summary>
+        private void Report(string where, Exception ex)
+        {
+            string key = $"{where}|{ex.GetType().Name}|{ex.Message}";
+            if (!_reported.TryAdd(key, 0)) return;
+            string[] st = ex.StackTrace?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+            string at = st.Length > 0 ? st[0].Trim() : "";
+            Write(Lang.T($"{where}: errore {ex.GetType().Name}: {ex.Message} {at} (scritto una volta sola)",
+                         $"{where}: error {ex.GetType().Name}: {ex.Message} {at} (shown once)"));
+        }
         private void Changed() { try { StateChanged?.Invoke(); } catch { } }
 
         public void Dispose()

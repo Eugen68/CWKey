@@ -690,6 +690,21 @@ namespace HfSunSdr.Tests
         }
 
         [Fact]
+        public void Errore_dello_skimmer_scritto_una_volta_sola()
+        {
+            var radio = new FakeFtdx10 { FA = 7_012_000 };
+            using var c = Connect(radio);
+            var rsp = new FakeRsp();
+            c.UseSdr(_ => rsp, 0, 0);
+            var log = new List<string>();
+            c.Log += l => { lock (log) log.Add(l); };
+            c.IqData += (_, _, _, _) => throw new InvalidOperationException("prova");
+            c.StartIqAsync(96000).Wait();
+            rsp.Push(); rsp.Push(); rsp.Push();
+            lock (log) Assert.Single(log, l => l.Contains("Skimmer") && l.Contains("prova"));
+        }
+
+        [Fact]
         public void Mezza_banda_lascia_passare_e_taglia()
         {
             static double OutDb(double fHz)
